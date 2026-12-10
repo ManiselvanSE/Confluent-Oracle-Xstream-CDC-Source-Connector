@@ -493,6 +493,8 @@ topic record ──► AvroConverter ──► unwrap ──► route ──► 
 5. **Commit**: Kafka offsets are committed only **after** the database commit. That gives at-least-once delivery, and because `MERGE` by PK is idempotent, a replay can't create duplicates.
 
 **If asked:**
+- *Does the source connector use SMTs?* No. The topics keep the full change event (`before`, `after`, `op`, `source`), so other consumers get the complete history. Only the sink flattens and renames.
+- *Why is `ORDER_DATE` a number in the sink?* Oracle `DATE` arrives as epoch milliseconds and no SMT converts it, so `auto.create` makes a `NUMBER(19)` column. Add a `TimestampConverter` SMT for date fields, or pre-create the tables with `DATE` columns.
 - *Is the SMT processing default?* No. The transforms are listed in the connector config and applied to every record the sink reads. The data in Kafka is never modified.
 - *Why not `insert` mode?* Every update or replay would fail with `ORA-00001`. `upsert` is the standard for mirroring CDC data.
 - *Can I use my own pre-created tables?* Yes. Set `auto.create=false` and create the tables with the proper types (DATE, TIMESTAMP, VARCHAR2(n)).

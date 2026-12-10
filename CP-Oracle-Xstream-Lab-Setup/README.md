@@ -401,6 +401,37 @@ bin/demo.sh sinkddl ORDERS    # the table DDL the sink generated (auto.create)
 The sink creates one table per topic in `ORDERMGMT_SINK` (`XEPDB1.ORDERMGMT.ORDERS` →
 `ORDERMGMT_SINK.ORDERS`). Oracle `DATE` columns arrive as epoch milliseconds and are stored as `NUMBER(19)`.
 
+#### How change events become rows: the SMTs
+
+SMTs (Single Message Transforms) are configured **only on the JDBC sink**. The source connector
+`XSTREAMCDC0` has none, so each message in `XEPDB1.ORDERMGMT.<TABLE>` is the full change event:
+`before`, `after`, `op` (`c`/`u`/`d`/`r`) and `source` (SCN, table, timestamp). Any other consumer
+still gets the complete change history; the sink reshapes the data for itself.
+
+The sink applies two SMTs, in order (`transforms = "unwrap,route"` in `main.tf`):
+
+| # | SMT | Class | What it does |
+|---|-----|-------|--------------|
+| 1 | `unwrap` | `io.debezium.transforms.ExtractNewRecordState` | Flattens the change event to the `after` row (`ORDER_ID`, `CUSTOMER_ID`, `STATUS`, …) so it can be written as a table row |
+| 2 | `route` | `org.apache.kafka.connect.transforms.RegexRouter` | Renames the topic `XEPDB1.ORDERMGMT.ORDERS` → `ORDERS`. With `table.name.format = ORDERMGMT_SINK.${topic}` the row lands in `ORDERMGMT_SINK.ORDERS` |
+
+**Deletes:** `delete.tombstone.handling.mode = tombstone` makes `unwrap` drop the delete event and
+keep the tombstone that follows it (same key, `null` value). With `delete.enabled = true` and
+`pk.mode = record_key`, the sink turns the tombstone into `DELETE ... WHERE <primary key>`.
+
+Sink settings that work together with the SMTs:
+
+| Setting | Value | Effect |
+|---------|-------|--------|
+| `insert.mode` | `upsert` | Inserts and updates become an Oracle `MERGE` on the primary key, so replaying a change is safe |
+| `pk.mode` | `record_key` | The primary key comes from the Kafka message key |
+| `delete.enabled` | `true` | Tombstones become `DELETE` statements |
+| `auto.create` / `auto.evolve` | `true` | Creates the sink tables and adds new columns (used by schema evolution) |
+
+> **Known gap:** no SMT converts Oracle `DATE` values, so `ORDER_DATE` is stored as epoch
+> milliseconds in a `NUMBER(19)` column. To get real dates, add a `TimestampConverter` SMT for those
+> fields, or pre-create the sink tables with `DATE` columns and set `auto.create = false`.
+
 ---
 
 ## Part 3: End-to-end INSERT / UPDATE / DELETE
