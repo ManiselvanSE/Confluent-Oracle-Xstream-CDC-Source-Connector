@@ -61,9 +61,30 @@ vi terraform.tfvars      # set host and ssh_private_key_path (passwords default 
 ```
 
 > Terraform connects to `host` over SSH, even when it runs on the EC2 host itself.
-> `ssh_private_key_path` must point to the `.pem` key **on the machine running Terraform**
-> (for example `/home/ec2-user/<your-key>.pem` with `chmod 400`), and the security group must allow
-> port 22 from that machine.
+> `ssh_private_key_path` must point to the `.pem` key **on the machine running Terraform**,
+> and the security group must allow port 22 from that machine.
+
+#### Running Terraform on the EC2 host? Copy your key there first
+
+If you run Terraform **on your laptop**, set `ssh_private_key_path` to the key's path on your laptop
+and skip this part.
+
+If you run Terraform **on the EC2 host itself**, the `.pem` key must also be on the host:
+
+1. **On your laptop**, copy the key to the host:
+   ```bash
+   scp -i /path/to/<your-key>.pem /path/to/<your-key>.pem ec2-user@<EC2_PUBLIC_IP>:~/
+   ```
+2. **On the EC2 host**, lock down the key and point `terraform.tfvars` at it:
+   ```bash
+   chmod 400 ~/<your-key>.pem
+   sed -i 's|^ssh_private_key_path.*|ssh_private_key_path = "/home/ec2-user/<your-key>.pem"|' terraform.tfvars
+   grep -E '^(host|ssh_private_key_path)' terraform.tfvars
+   ```
+3. Check that `host` is the instance's **current** public IP (it changes after a stop/start).
+   When Terraform runs on the host itself, `host = "127.0.0.1"` also works.
+
+If the key is missing, `terraform plan` stops with `ssh_private_key_path: no key file at this path`.
 
 ### Step 2: Plan and apply
 
