@@ -418,7 +418,7 @@ bin/demo.sh watch ORDERS ORDER_ITEMS
 ```bash
 # 1. INSERT: one order with 2 items, in one transaction
 bin/demo.sh insert
-bin/demo.sh compare ORDERS          # same row in ORDERMGMT and ORDERMGMT_SINK
+bin/demo.sh compare ORDERS          # same row in ORDERMGMT and ORDERMGMT_SINK (waits up to 30 s for the sink)
 bin/demo.sh compare ORDER_ITEMS
 
 # 2. UPDATE: status -> Shipped, quantity + 1

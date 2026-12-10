@@ -11,6 +11,7 @@ CONNECT=http://localhost:8083
 SR=http://localhost:8081
 BASE="${TOPIC_PREFIX}.${CAPTURE_SCHEMA}"
 STATE=.demo_baseline          # MAX(order_id) before the demo; reset deletes above it
+DELETED=.demo_deleted         # last ORDER_ID removed by "delete", so "compare" can show it is gone
 DOCKER=docker; docker ps >/dev/null 2>&1 || DOCKER="sudo docker"
 
 B=$'\e[1m'; C=$'\e[36m'; G=$'\e[32m'; R=$'\e[31m'; Y=$'\e[33m'; N=$'\e[0m'
@@ -50,6 +51,29 @@ baseline() {
 }
 last_order() { val "SELECT NVL(MAX(order_id),0) FROM ${CAPTURE_SCHEMA}.orders WHERE order_id > $(baseline);"; }
 tbl() { echo "${1:-ORDERS}" | tr '[:lower:]' '[:upper:]'; }
+
+# Wait (up to 30 s) until source and sink hold the same rows for table $1 / WHERE $2.
+# DATE/TIMESTAMP columns are skipped: they arrive in the sink as epoch milliseconds.
+wait_sync() {
+  local t=$1 w=$2 cols ex q d i
+  cols=$(val "SELECT LISTAGG(column_name, ',') WITHIN GROUP (ORDER BY column_id) FROM all_tab_columns
+WHERE owner = '${CAPTURE_SCHEMA}' AND table_name = '$t' AND data_type NOT LIKE 'DATE%' AND data_type NOT LIKE 'TIMESTAMP%';")
+  [[ "$cols" =~ ^[A-Z0-9_\$#,]+$ ]] || return 0
+  ex=$(sed "s/[^,]*/TO_CHAR(\"&\")/g; s/,/||'|'||/g" <<<"$cols")
+  q="SELECT (SELECT COUNT(*) FROM (SELECT $ex FROM ${CAPTURE_SCHEMA}.\"$t\" WHERE $w MINUS SELECT $ex FROM ${SINK_SCHEMA}.\"$t\" WHERE $w))
+ + (SELECT COUNT(*) FROM (SELECT $ex FROM ${SINK_SCHEMA}.\"$t\" WHERE $w MINUS SELECT $ex FROM ${CAPTURE_SCHEMA}.\"$t\" WHERE $w)) FROM dual;"
+  for i in $(seq 0 30); do
+    d=$(val "$q")
+    [[ "$d" =~ ^[0-9]+$ ]] || return 0          # query failed (e.g. column not in sink yet): just show the rows
+    if [ "$d" = 0 ]; then
+      [ "$i" -gt 0 ] && echo " caught up after ${i} s"
+      return 0
+    fi
+    [ "$i" = 0 ] && printf '  waiting for the change to reach %s ' "$SINK_SCHEMA"
+    [ "$i" -lt 30 ] && { printf '.'; sleep 1; }
+  done
+  echo; echo "  ${R}sink still differs after 30 s${N} - check: demo.sh lag / demo.sh status (is the sink paused?)"
+}
 
 # Avro JSON -> plain JSON: drop union wrappers like {"int":54} and {"XEPDB1....Value":{...}}
 JQ_UNWRAP='def u: walk(if type=="object" and length==1 and (keys[0] | test("^(null|int|long|float|double|boolean|string|bytes)$") or test("[.]")) then .[] else . end);'
@@ -237,17 +261,23 @@ delete)  # delete [ORDER_ID] - FK ON DELETE CASCADE also removes the items
 DELETE FROM orders WHERE order_id = $id;
 COMMIT;"
   title "DELETE in source ${CAPTURE_SCHEMA}"; showsql "$sql"; src_sql "$sql"
+  echo "$id" >"$DELETED"
   ;;
 
 compare) # compare [TABLE] [ORDER_ID|WHERE-clause]
-  t=$(tbl "${1:-}"); w=${2:-}
+  t=$(tbl "${1:-}"); w=${2:-}; lim=""
   if [ -z "$w" ]; then
-    id=$(last_order); [ "$id" != 0 ] && w="order_id = $id" || w="1=1 FETCH FIRST 5 ROWS ONLY"
+    id=$(last_order)
+    [ "$id" = 0 ] && [ -s "$DELETED" ] && id=$(cat "$DELETED")   # after "delete": show that it is gone
+    [ "$id" != 0 ] && w="order_id = $id"
   elif [[ "$w" =~ ^[0-9]+$ ]]; then w="order_id = $w"; fi
-  [[ "$t" =~ ^ORDER ]] || [[ "$w" != order_id* ]] || w="1=1 FETCH FIRST 5 ROWS ONLY"
+  if [ -z "$w" ] || { [[ "$w" == order_id* ]] && ! [[ "$t" =~ ^ORDER ]]; }; then
+    w="1=1"; lim=" FETCH FIRST 5 ROWS ONLY"
+  fi
+  [ -z "$lim" ] && wait_sync "$t" "$w"
   for s in "$CAPTURE_SCHEMA" "$SINK_SCHEMA"; do
-    title "$s.$t  WHERE $w"
-    rows=$(pdb_grid "SELECT * FROM $s.\"$t\" WHERE $w ORDER BY 1, 2;")
+    title "$s.$t  WHERE $w$lim"
+    rows=$(pdb_grid "SELECT * FROM $s.\"$t\" WHERE $w ORDER BY 1, 2$lim;")
     [ -n "$rows" ] && echo "$rows" || echo "  (no rows)"
   done
   [ "$t" = ORDERS ] && echo && echo "  note: ORDER_DATE (Oracle DATE) arrives as epoch milliseconds -> NUMBER(19) in the sink"
@@ -355,7 +385,7 @@ SELECT DBMS_METADATA.GET_DDL('TABLE', '$t', '${SINK_SCHEMA}') FROM dual;" | grep
   ;;
 
 reset)   # remove everything the demo added; keep the pipeline running
-  b=$(baseline)
+  b=$(baseline); rm -f "$DELETED"
   title "Reset: delete demo orders (> ORDER_ID $b), drop demo column, resume sink"
   has_col=$(val "SELECT COUNT(*) FROM dba_tab_columns WHERE owner='${CAPTURE_SCHEMA}' AND table_name='ORDERS' AND column_name='PRIORITY';")
   sql="DELETE FROM orders WHERE order_id > $b;
