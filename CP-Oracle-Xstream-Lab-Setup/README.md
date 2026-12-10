@@ -7,10 +7,105 @@ Terraform turns **one existing EC2 host** into a complete change-data-capture la
 - **Oracle XStream CDC Source connector** `XSTREAMCDC0`: Oracle `ORDERMGMT` → Kafka topics (Avro)
 - **JDBC Sink connector** `JDBCSINK0`: Kafka topics → Oracle `ORDERMGMT_SINK` (inserts, updates, deletes)
 
+## How the lab works
+
+### The data pipeline
+
+A change made in Oracle shows up as an event in Kafka within seconds, and the JDBC sink applies the
+same change to a second schema. You can watch every hop.
+
+```mermaid
+flowchart LR
+    subgraph ORA["Oracle XE 21c · PDB XEPDB1"]
+        SRC[("ORDERMGMT<br/>source tables<br/>ORDERS, ORDER_ITEMS, CUSTOMERS")]
+        REDO["Redo / archive logs"]
+        CAP["XStream capture<br/>CONFLUENT_XOUT1"]
+        XOUT["XStream outbound server<br/>XOUT"]
+        SINKDB[("ORDERMGMT_SINK<br/>target tables")]
+    end
+
+    subgraph CP["Confluent Platform 8.3"]
+        subgraph CONNECT["Kafka Connect"]
+            XS["XStream CDC Source<br/>XSTREAMCDC0"]
+            JDBC["JDBC Sink<br/>JDBCSINK0"]
+        end
+        TOPICS[["Kafka topics<br/>XEPDB1.ORDERMGMT.#lt;TABLE#gt;"]]
+        SR["Schema Registry<br/>Avro schemas"]
+    end
+
+    APP(["You: INSERT / UPDATE / DELETE"]) --> SRC
+    SRC -- "1 commit writes redo" --> REDO
+    REDO -- "2 capture reads changes" --> CAP
+    CAP --> XOUT
+    XOUT -- "3 streams LCRs as C##CFLTUSER" --> XS
+    XS -- "4 change events, Avro" --> TOPICS
+    XS -. "registers schemas" .-> SR
+    TOPICS -- "5 consumes events" --> JDBC
+    JDBC -. "reads schemas" .-> SR
+    JDBC -- "6 upsert / delete by primary key" --> SINKDB
 ```
- Oracle XEPDB1.ORDERMGMT ──XStream (XOUT)──▶ XSTREAMCDC0 ──▶ Kafka topics XEPDB1.ORDERMGMT.<TABLE> ──▶ JDBCSINK0 ──▶ Oracle XEPDB1.ORDERMGMT_SINK
-                                                              (Avro, schemas in Schema Registry)
+
+1. You change rows in `ORDERMGMT` and commit. Oracle writes the change to its redo log.
+2. The XStream **capture** process reads the redo for the captured tables (no triggers, no polling).
+3. The **outbound server** `XOUT` hands the changes to the connector, which logs in as `C##CFLTUSER`.
+4. `XSTREAMCDC0` writes one event per row change to topic `XEPDB1.ORDERMGMT.<TABLE>`, as Avro with
+   `before`/`after` images, and registers the schema in Schema Registry.
+5. `JDBCSINK0` reads those topics.
+6. It applies each insert, update and delete to `ORDERMGMT_SINK`, keyed on the primary key, so the
+   two schemas stay in sync.
+
+### What runs where
+
+Everything runs in Docker on one EC2 host. Ports listen on `127.0.0.1` only, so you reach them
+through an SSH tunnel from your laptop.
+
+```mermaid
+flowchart LR
+    subgraph LAPTOP["Your laptop"]
+        TF["Terraform"]
+        BROWSER["Browser<br/>localhost:9021"]
+        SQLDEV["SQL Developer / DBeaver<br/>localhost:1521 (optional)"]
+    end
+
+    subgraph EC2["EC2 host · Amazon Linux 2023 · t3.xlarge"]
+        subgraph DOCKER["Docker Compose · ~/cdc-xstream"]
+            ORACLE[("oracle21c<br/>:1521")]
+            BROKER["broker<br/>Kafka KRaft :9092"]
+            SRC["schema-registry<br/>:8081"]
+            CONN["connect<br/>:8083<br/>XStream CDC + JDBC"]
+            C3["control-center :9021<br/>+ prometheus + alertmanager"]
+        end
+    end
+
+    TF -- "SSH :22<br/>uploads scripts, runs stages" --> EC2
+    BROWSER -- "SSH tunnel" --> C3
+    SQLDEV -- "SSH tunnel" --> ORACLE
+    ORACLE <-->|"XStream / JDBC"| CONN
+    CONN <--> BROKER
+    CONN <--> SRC
+    C3 --> BROKER
+    C3 --> CONN
+    C3 --> SRC
 ```
+
+### What `terraform apply` does
+
+Terraform creates no AWS resources. It runs seven stages on your existing host over SSH, in order.
+Each stage re-runs only when its inputs change.
+
+```mermaid
+flowchart TD
+    A["terraform apply"] --> B["1 teardown<br/>registers docker compose down for destroy"]
+    B --> C["2 bootstrap<br/>upload files, preflight checks, install Docker"]
+    C --> D["3 oracle<br/>start XE 21c, ARCHIVELOG, supplemental logging,<br/>XStream users, ORDERMGMT schema, outbound server XOUT"]
+    D --> E["4 confluent<br/>build Connect image, start broker,<br/>Schema Registry, Connect, Control Center"]
+    E --> F["5 connector<br/>create XSTREAMCDC0"]
+    F --> G["6 jdbc_sink<br/>create ORDERMGMT_SINK and JDBCSINK0"]
+    G --> H["7 validation<br/>validate.sh: all checks + end-to-end test"]
+    H --> I(["Lab ready: PASS"])
+```
+
+### Components
 
 | Container | Purpose | Port (on host `127.0.0.1`) |
 |-----------|---------|------|
