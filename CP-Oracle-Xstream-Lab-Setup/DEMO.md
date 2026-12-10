@@ -785,6 +785,6 @@ curl -s localhost:8081/subjects/XEPDB1.ORDERMGMT.ORDERS-value/versions/latest | 
 | Connection | Host | Port | Service name | User | Password |
 |---|---|---|---|---|---|
 | Source | localhost | 1521 | XEPDB1 | ORDERMGMT | `kafka` |
-| Sink | localhost | 1521 | XEPDB1 | ORDERMGMT_SINK | `sink_schema_password` from `terraform.tfvars` |
+| Sink | localhost | 1521 | XEPDB1 | ORDERMGMT_SINK | `Confluent12!` (default `sink_schema_password`) |
 
 With both schemas side by side in a GUI, Act 7 is very visual: run `demo insert`/`update`/`delete` and refresh both grids.

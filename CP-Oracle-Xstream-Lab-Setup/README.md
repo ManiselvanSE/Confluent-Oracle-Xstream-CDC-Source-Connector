@@ -28,8 +28,8 @@ Terraform turns **one existing EC2 host** into a complete change-data-capture la
 - **It costs money while it runs.** A `t3.xlarge` with a 100 GB volume is billed by the hour.
   Stop or terminate the instance when you're done (see [Tear down](#tear-down)).
 - **Allow about 45–60 minutes.** The first `terraform apply` takes ~30–45 min (mostly Oracle setup).
-- **Choose your own passwords.** `terraform.tfvars.example` has placeholders only; Terraform rejects
-  them until you replace them.
+- **Default password.** All Oracle users created by the lab (SYS/SYSTEM, `C##GGADMIN`, `C##CFLTUSER`,
+  `ORDERMGMT_SINK`) use `Confluent12!` unless you override them in `terraform.tfvars`.
 - **Keep the ports private.** By default every lab port listens on `127.0.0.1` only and you reach it
   through an SSH tunnel. Only open port 22, and only to your own IP.
 - **This is a lab, not production.** Plaintext Kafka, no auth, single broker.
@@ -57,7 +57,7 @@ sudo dnf install -y terraform
 git clone https://github.com/ManiselvanSE/Confluent-Oracle-Xstream-CDC-Source-Connector.git
 cd Confluent-Oracle-Xstream-CDC-Source-Connector/CP-Oracle-Xstream-Lab-Setup
 cp terraform.tfvars.example terraform.tfvars
-vi terraform.tfvars      # set host, ssh_private_key_path and the four passwords
+vi terraform.tfvars      # set host and ssh_private_key_path (passwords default to Confluent12!)
 ```
 
 > Terraform connects to `host` over SSH, even when it runs on the EC2 host itself.
@@ -403,6 +403,6 @@ This removes the containers and keeps the Oracle and Kafka volumes. Set
 
 ## Security notes (lab only)
 
-- Passwords are in `terraform.tfvars` (git-ignored), Terraform state and the host's `.env` (mode 600).
+- All lab passwords default to `Confluent12!`, which is public in this repo. Override them in `terraform.tfvars` (git-ignored) if the host is reachable by anyone else. They are also stored in Terraform state and the host's `.env` (mode 600).
 - Kafka, Schema Registry and Connect run without TLS or auth and listen on `127.0.0.1` only. Use the SSH tunnel.
 - `C##GGADMIN` has `DBA` and the sample user is `ordermgmt/kafka`. Don't reuse this setup beyond a lab.

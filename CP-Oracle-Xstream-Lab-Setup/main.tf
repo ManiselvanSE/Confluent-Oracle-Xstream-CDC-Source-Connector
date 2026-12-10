@@ -202,7 +202,7 @@ resource "terraform_data" "bootstrap" {
     type        = "ssh"
     host        = var.host
     user        = var.ssh_user
-    private_key = file(var.ssh_private_key_path)
+    private_key = file(pathexpand(var.ssh_private_key_path))
     timeout     = "5m"
   }
 
@@ -289,7 +289,7 @@ resource "terraform_data" "oracle" {
     type        = "ssh"
     host        = var.host
     user        = var.ssh_user
-    private_key = file(var.ssh_private_key_path)
+    private_key = file(pathexpand(var.ssh_private_key_path))
     timeout     = "5m"
   }
 
@@ -325,7 +325,7 @@ resource "terraform_data" "confluent" {
     type        = "ssh"
     host        = var.host
     user        = var.ssh_user
-    private_key = file(var.ssh_private_key_path)
+    private_key = file(pathexpand(var.ssh_private_key_path))
     timeout     = "5m"
   }
 
@@ -352,7 +352,7 @@ resource "terraform_data" "connector" {
     type        = "ssh"
     host        = var.host
     user        = var.ssh_user
-    private_key = file(var.ssh_private_key_path)
+    private_key = file(pathexpand(var.ssh_private_key_path))
     timeout     = "5m"
   }
 
@@ -381,7 +381,7 @@ resource "terraform_data" "jdbc_sink" {
     type        = "ssh"
     host        = var.host
     user        = var.ssh_user
-    private_key = file(var.ssh_private_key_path)
+    private_key = file(pathexpand(var.ssh_private_key_path))
     timeout     = "5m"
   }
 
@@ -405,7 +405,7 @@ resource "terraform_data" "validation" {
     type        = "ssh"
     host        = var.host
     user        = var.ssh_user
-    private_key = file(var.ssh_private_key_path)
+    private_key = file(pathexpand(var.ssh_private_key_path))
     timeout     = "5m"
   }
 

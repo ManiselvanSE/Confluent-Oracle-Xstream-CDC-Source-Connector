@@ -14,8 +14,13 @@ variable "ssh_user" {
 }
 
 variable "ssh_private_key_path" {
-  description = "Path on YOUR machine to the private key (.pem) used to SSH into the host."
+  description = "Path on the machine running Terraform to the private key (.pem) used to SSH into the host."
   type        = string
+
+  validation {
+    condition     = fileexists(pathexpand(var.ssh_private_key_path))
+    error_message = "ssh_private_key_path: no key file at this path on the machine running Terraform. If you run Terraform on the EC2 host, copy the .pem there first (scp), chmod 400 it, and point ssh_private_key_path at it, e.g. /home/ec2-user/<your-key>.pem."
+  }
 }
 
 variable "remote_dir" {
@@ -106,6 +111,7 @@ variable "oracle_sys_password" {
   description = "Password for SYS / SYSTEM / PDBADMIN of the XE database."
   type        = string
   sensitive   = true
+  default     = "Confluent12!"
 
   validation {
     condition     = can(regex("^[A-Za-z][A-Za-z0-9_#!]{7,29}$", var.oracle_sys_password))
@@ -123,6 +129,7 @@ variable "xstream_admin_password" {
   description = "Password of the XStream admin user."
   type        = string
   sensitive   = true
+  default     = "Confluent12!"
 
   validation {
     condition     = can(regex("^[A-Za-z][A-Za-z0-9_#!]{7,29}$", var.xstream_admin_password))
@@ -140,6 +147,7 @@ variable "xstream_connect_password" {
   description = "Password of the XStream connect user."
   type        = string
   sensitive   = true
+  default     = "Confluent12!"
 
   validation {
     condition     = can(regex("^[A-Za-z][A-Za-z0-9_#!]{7,29}$", var.xstream_connect_password))
@@ -280,7 +288,7 @@ variable "sink_schema_password" {
   description = "Password of sink_schema."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "Confluent12!"
 
   validation {
     condition     = var.sink_schema_password == "" || can(regex("^[A-Za-z][A-Za-z0-9_#!]{7,29}$", var.sink_schema_password))
