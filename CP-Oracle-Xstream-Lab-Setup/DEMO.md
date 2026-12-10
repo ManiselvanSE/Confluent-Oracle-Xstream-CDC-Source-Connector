@@ -59,14 +59,14 @@ terraform output -raw ssh_tunnel   # port-forward command (Oracle 1521, Kafka 90
 
 1. **Open the tunnel** in its own terminal and leave it running:
    ```bash
-   ssh -i /Users/maniselvan/Mani/mani_in.pem -N -L 1521:localhost:1521 -L 9092:localhost:9092 \
+   ssh -i <path-to-key.pem> -N -L 1521:localhost:1521 -L 9092:localhost:9092 \
        -L 8081:localhost:8081 -L 8083:localhost:8083 -L 9021:localhost:9021 ec2-user@<host>
    ```
    If port 1521 is busy locally (a local Oracle, for example), drop `-L 1521:...`. Only SQL Developer needs it.
 
 2. **Health check and clean slate** on the host:
    ```bash
-   ssh -i /Users/maniselvan/Mani/mani_in.pem ec2-user@<host>
+   ssh -i <path-to-key.pem> ec2-user@<host>
    alias demo=~/cdc-xstream/bin/demo.sh
    bash ~/cdc-xstream/bin/validate.sh      # expect: "== Result: 32 passed, 0 failed"
    demo reset                              # removes leftovers from earlier runs

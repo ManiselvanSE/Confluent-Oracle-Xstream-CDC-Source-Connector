@@ -22,6 +22,20 @@ Terraform turns **one existing EC2 host** into a complete change-data-capture la
 
 ---
 
+## Before you start (workshop attendees)
+
+- **You need your own AWS account.** Each attendee runs their own lab on their own EC2 host.
+- **It costs money while it runs.** A `t3.xlarge` with a 100 GB volume is billed by the hour.
+  Stop or terminate the instance when you're done (see [Tear down](#tear-down)).
+- **Allow about 45–60 minutes.** The first `terraform apply` takes ~30–45 min (mostly Oracle setup).
+- **Choose your own passwords.** `terraform.tfvars.example` has placeholders only; Terraform rejects
+  them until you replace them.
+- **Keep the ports private.** By default every lab port listens on `127.0.0.1` only and you reach it
+  through an SSH tunnel. Only open port 22, and only to your own IP.
+- **This is a lab, not production.** Plaintext Kafka, no auth, single broker.
+
+---
+
 ## Part 1: Deploy
 
 ### Prerequisites
@@ -48,7 +62,7 @@ vi terraform.tfvars      # set host, ssh_private_key_path and the four passwords
 
 > Terraform connects to `host` over SSH, even when it runs on the EC2 host itself.
 > `ssh_private_key_path` must point to the `.pem` key **on the machine running Terraform**
-> (for example `/home/ec2-user/mani_in.pem` with `chmod 400`), and the security group must allow
+> (for example `/home/ec2-user/<your-key>.pem` with `chmod 400`), and the security group must allow
 > port 22 from that machine.
 
 ### Step 2: Plan and apply
@@ -182,7 +196,7 @@ Control Center listens on `127.0.0.1:9021` on the EC2 host only, so reach it thr
    ```bash
    ssh -i <path-to-key.pem> -N -L 9021:localhost:9021 ec2-user@<ec2-public-ip>
    # example:
-   ssh -i ~/Mani/mani_in.pem -N -L 9021:localhost:9021 ec2-user@3.108.191.243
+   ssh -i ~/.ssh/my-key.pem -N -L 9021:localhost:9021 ec2-user@203.0.113.10
    ```
 3. **On your laptop**, open **http://localhost:9021** in a browser.
 4. When you're done, press `Ctrl-C` in the tunnel terminal.
@@ -372,6 +386,9 @@ terraform destroy
 
 This removes the containers and keeps the Oracle and Kafka volumes. Set
 `destroy_purges_data = true` and run `terraform apply` once before destroying to delete the data too.
+
+> `terraform destroy` does **not** stop or delete the EC2 instance (Terraform never created it).
+> Stop or terminate it in the AWS console, or you keep paying for it.
 
 ### Troubleshooting
 

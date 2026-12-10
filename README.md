@@ -1,0 +1,19 @@
+# Confluent Oracle XStream CDC Source Connector – Lab
+
+A hands-on lab that streams changes from Oracle Database 21c XE to Confluent Platform 8.x with the
+Oracle XStream CDC Source connector, then back into Oracle with the JDBC sink connector. Terraform
+builds the whole stack in Docker on one EC2 host.
+
+**Start here:** [`CP-Oracle-Xstream-Lab-Setup/README.md`](CP-Oracle-Xstream-Lab-Setup/README.md)
+
+| Directory | What it is |
+|-----------|-----------|
+| [`CP-Oracle-Xstream-Lab-Setup`](CP-Oracle-Xstream-Lab-Setup/) | The Terraform lab: deploy, explore, end-to-end demo |
+| [`oracle21c`](oracle21c/) | Placeholder, coming soon |
+
+You need your own AWS account and EC2 host (`t3.xlarge`, 100 GB). It is billed while it runs, so
+stop or terminate it when you're done.
+
+## License
+
+[MIT](LICENSE)

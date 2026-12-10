@@ -1,15 +1,16 @@
 # Copy to terraform.tfvars (git-ignored) and adjust.
 
 # --- Target host ---
-host                 = "13.233.21.126"
+host                 = "<EC2_PUBLIC_IP>"
 ssh_user             = "ec2-user"
-ssh_private_key_path = "/Users/maniselvan/Mani/mani_in.pem"
+ssh_private_key_path = "/absolute/path/to/<your-key>.pem"
 
-# --- Passwords (8-30 chars; letters, digits, _ # !) ---
-oracle_sys_password      = "Confluent123"
-xstream_admin_password   = "Confluent12!"
-xstream_connect_password = "Confluent12!"
-sink_schema_password     = "Confluent12!"   # ORDERMGMT_SINK (JDBC sink target)
+# --- Passwords (8-30 chars, must start with a letter; letters, digits, _ # !) ---
+# Choose your own. Example shape: Lab_Pass_2026
+oracle_sys_password      = "<CHANGE_ME>"
+xstream_admin_password   = "<CHANGE_ME>"
+xstream_connect_password = "<CHANGE_ME>"
+sink_schema_password     = "<CHANGE_ME>"   # ORDERMGMT_SINK (JDBC sink target)
 
 # --- Optional overrides (defaults shown) ---
 # cp_version                = "8.3.2"
