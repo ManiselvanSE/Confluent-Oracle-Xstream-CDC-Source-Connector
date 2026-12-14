@@ -9,6 +9,7 @@ builds the whole stack in Docker on one EC2 host.
 | Directory | What it is |
 |-----------|-----------|
 | [`CP-Oracle-Xstream-Lab-Setup`](CP-Oracle-Xstream-Lab-Setup/) | The Terraform lab: deploy, explore, end-to-end demo |
+| [`Oracle-Xstream-Connector-Sizing-Template`](Oracle-Xstream-Connector-Sizing-Template/) | Excel sizing template: connectors, Streams pool and redo checks per database |
 | [`oracle21c`](oracle21c/) | Placeholder, coming soon |
 
 You need your own AWS account and EC2 host (`t3.xlarge`, 100 GB). It is billed while it runs, so
