@@ -2,6 +2,8 @@
 
 A reusable, browser-based sizing aid for sales teams, solution engineers and customers assessing a **Confluent Platform self-managed Oracle XStream CDC Source connector** deployment.
 
+**[Open the interactive Oracle XStream License Sizer](https://maniselvanse.github.io/Confluent-Oracle-Xstream-CDC-Source-Connector/CP-xstream-license-sizer/)**
+
 The calculator is intended to create a consistent first-pass estimate from the Oracle source database inventory. It translates the entered physical CPU core counts and Oracle processor core factors into processor-license quantities, applies the configured connector-license unit, and presents an estimate by environment tier and CPU platform.
 
 > **Important licensing notice:** This is a planning aid, not a quote, contract interpretation or licensing determination. The default unit of 16 processor licenses per connector license and the pooling behavior are assumptions that must be validated against the customer's current Confluent agreement, applicable metric definitions and current Confluent price book before any commercial commitment. Do not represent the output as an approved quote.
@@ -18,7 +20,7 @@ The calculator is intended to create a consistent first-pass estimate from the O
 
 ## Quick start
 
-1. Open [the calculator](./index.html) in a modern browser. No build process or server-side component is required.
+1. **Open the [interactive calculator](https://maniselvanse.github.io/Confluent-Oracle-Xstream-CDC-Source-Connector/CP-xstream-license-sizer/).** This GitHub Pages link runs the application in your browser. The GitHub source-code page is for viewing the HTML source only.
 2. Click **Add database** for each Oracle source database in the agreed CDC scope.
 3. Enter a recognizable database or source name.
 4. Select the environment tier: **Prod**, **Non-Prod** or **Dev**.
@@ -29,7 +31,7 @@ The calculator is intended to create a consistent first-pass estimate from the O
 9. Review the summary, warnings, total connector-license estimate and per-connector configuration reference.
 10. Use **Copy summary** to capture the result for an internal sizing record. Validate all assumptions before sharing externally or using the estimate in a quote.
 
-The page loads the Exadata X10 example when opened. Use **Clear all** before entering a new customer environment.
+The live calculator loads the Exadata X10 example when opened. Use **Clear all** before entering a new customer environment.
 
 ## Required customer inputs
 
@@ -140,11 +142,13 @@ The mixed-platform example may produce a different result when platform pooling 
 
 ## Hosting with GitHub Pages
 
-The repository folder can be served using GitHub Pages. The expected URL is:
+The interactive application is published at:
 
-`https://maniselvanse.github.io/Confluent-Oracle-Xstream-CDC-Source-Connector/CP-xstream-license-sizer/`
+**[Launch Oracle XStream License Sizer](https://maniselvanse.github.io/Confluent-Oracle-Xstream-CDC-Source-Connector/CP-xstream-license-sizer/)**
 
-To enable or verify hosting, open **Repository Settings → Pages**, select **Deploy from a branch**, and choose the appropriate branch and folder based on the repository's Pages configuration. GitHub Pages sites are public by default; do not put confidential customer data, hostnames, license keys or internal commercial information into the repository or published page.
+To view or edit the HTML source, use [index.html on GitHub](https://github.com/ManiselvanSE/Confluent-Oracle-Xstream-CDC-Source-Connector/blob/main/CP-xstream-license-sizer/index.html). The GitHub source-code page does not execute the application.
+
+The site is deployed from the repository's `main` branch using GitHub Pages. GitHub Pages sites are public by default; do not put confidential customer data, hostnames, license keys or internal commercial information into the repository or published page.
 
 ## Disclaimer
 
