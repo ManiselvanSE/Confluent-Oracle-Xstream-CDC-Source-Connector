@@ -200,7 +200,7 @@ Panels include:
 ### Adding Grafana Alerts
 
 1. Edit a panel → **Alert** tab
-2. Create alert rule with condition (e.g., `jvm_memory_heap_used / jvm_memory_heap_max > 0.9`)
+2. Create alert rule with condition (e.g., `jvm_memory_bytes_used{area="heap"} / jvm_memory_bytes_max{area="heap"} > 0.9`)
 3. Configure notification channel (email, Slack, etc.)
 
 ---
@@ -212,7 +212,7 @@ Prometheus alert rules are in `monitoring/prometheus/alerts/kafka-alerts.yml`:
 | Alert | Condition | Severity |
 |-------|-----------|----------|
 | KafkaBrokerDown | `up{job="kafka-broker"} == 0` for 1m | critical |
-| KafkaBrokerHighCPU | `jvm_os_ProcessCpuLoad > 0.9` for 5m | warning |
+| KafkaBrokerHighCPU | `jvm_os_processcpuload > 0.9` for 5m | warning |
 | KafkaBrokerHighMemory | Heap usage > 90% for 5m | warning |
 | KafkaConnectDown | `up{job="kafka-connect"} == 0` for 1m | critical |
 | KafkaConnectHighCPU | CPU > 90% for 5m | warning |

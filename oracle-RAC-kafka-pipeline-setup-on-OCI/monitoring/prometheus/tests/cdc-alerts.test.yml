@@ -4,6 +4,7 @@
 rule_files:
   - ../alerts/cdc-recording-rules.yml
   - ../alerts/cdc-pipeline-alerts.yml
+  - ../alerts/kafka-alerts.yml
 evaluation_interval: 15s
 
 tests:
@@ -96,3 +97,31 @@ tests:
               summary: "No CDC connector task is RUNNING"
               description: "Connect is up but no connector task is running (not deployed, paused, or failed)."
               runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectornotrunning"
+
+  # JVM alerts use the names the JMX exporter really emits (lowercase / built-in jvm_memory_bytes_*)
+  - interval: 1m
+    input_series:
+      - series: 'jvm_os_processcpuload{job="kafka-broker",instance="kafka1:9990"}'
+        values: '0.2x5 0.95x10'
+      - series: 'jvm_memory_bytes_used{area="heap",job="kafka-connect",instance="connect:9991"}'
+        values: '1e9x5 3.9e9x10'
+      - series: 'jvm_memory_bytes_max{area="heap",job="kafka-connect",instance="connect:9991"}'
+        values: '4e9x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: KafkaBrokerHighCPU
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KafkaBrokerHighCPU
+        exp_alerts:
+          - exp_labels: {severity: warning, job: kafka-broker, instance: "kafka1:9990"}
+            exp_annotations:
+              summary: "Kafka broker kafka1:9990 high CPU usage"
+              description: "CPU usage is above 90% for more than 5 minutes."
+      - eval_time: 12m
+        alertname: KafkaConnectHighMemory
+        exp_alerts:
+          - exp_labels: {severity: warning, job: kafka-connect, instance: "connect:9991", area: heap}
+            exp_annotations:
+              summary: "Kafka Connect high heap memory"
+              description: "Heap memory usage is above 90% for more than 5 minutes."

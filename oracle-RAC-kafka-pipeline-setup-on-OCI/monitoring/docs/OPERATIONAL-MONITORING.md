@@ -87,7 +87,7 @@ Capacity test: run `oracle-database/run-generate-heavy-cdc-load.sh 500000` and w
 | **End-to-end p50/p95/p99** | `cdc:e2e_latency_seconds:p50/p95/p99` | Oracle change time (`source.ts_ms`) → committed in PostgreSQL. **This is the customer-facing SLO.** |
 | Oracle capture latency | `cdc:oracle_capture_latency_seconds` | Age of the newest change mined from redo |
 | Outbound send latency | `cdc:oracle_outbound_send_latency_seconds` | Age of the newest change handed to the connector |
-| Connector behind source | `cdc:connector_behind_source_seconds` | Debezium-style `MilliSecondsBehindSource`, **only if** your connector version exposes `debezium.oracle` MBeans (`curl -s localhost:9994/metrics \| grep debezium`) |
+| Connector behind source | `cdc:connector_behind_source_seconds` | Debezium-style `MilliSecondsBehindSource`. **Not exposed by connector 1.7.0** in the reference run (no `debezium.oracle` MBeans reach the exporter), so this line stays empty; use Oracle capture/send latency and end-to-end latency instead. Check newer versions with `curl -s localhost:9994/metrics \| grep debezium` |
 | Target freshness | `cdc:downstream_freshness_seconds` | How old the newest applied change is |
 | Backlog | `cdc:consumer_lag:sum` | Messages waiting in Kafka per consumer group |
 

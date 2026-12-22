@@ -111,9 +111,8 @@ rules:
       topic: "$4"
       partition: "$5"
     type: GAUGE
-  - pattern: java.lang<type=Memory><>HeapMemoryUsage\.(used|committed|max)
-    name: jvm_memory_heap_$1
-    type: GAUGE
+  # Heap: use the exporter's built-in jvm_memory_bytes_used/max{area="heap"} (HeapMemoryUsage is a composite attribute)
+  # Exported lowercase (lowercaseOutputName): jvm_os_processcpuload, jvm_os_systemcpuload, jvm_os_processcputime
   - pattern: java.lang<type=OperatingSystem><>((ProcessCpuTime|SystemCpuLoad|ProcessCpuLoad))
     name: jvm_os_$1
     type: GAUGE

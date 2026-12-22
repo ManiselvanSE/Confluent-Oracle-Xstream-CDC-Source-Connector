@@ -2,7 +2,7 @@
 
 End-to-end run of this lab on a real Oracle RAC, used to validate every use case and fix what didn't work. Environment-specific values (OCIDs, IPs, hostnames, tenancy and compartment names) are replaced with placeholders.
 
-**Outcome:** the main path of every use case works on real RAC ([what wasn't tested](#not-tested-in-this-run)). 200K inserts reached Kafka about 13 s after the load started. All four failover scenarios finished with **0 gaps**. The unplanned instance abort needed **manual recovery**. The run found and fixed **10 defects** in the lab and **8 documentation gaps** (listed [below](#issues-found-and-fixed)).
+**Outcome:** the main path of every use case works on real RAC ([what wasn't tested](#not-tested-in-this-run)). 200K inserts reached Kafka about 13 s after the load started. All four failover scenarios finished with **0 gaps**. The unplanned instance abort needed **manual recovery**. The run found and fixed **12 defects** in the lab and **8 documentation gaps** (listed [below](#issues-found-and-fixed)).
 
 ---
 
@@ -92,6 +92,8 @@ Details: [RAC-FAILOVER-LAB.md › Reference results](RAC-FAILOVER-LAB.md#referen
 | 8 | Debezium JDBC sink 2.7.4 | `NoSuchMethodError: InternalSinkRecord.originalRecord()` on Kafka 3.9 | Pinned 3.1.2 (matches the connector's bundled Debezium core) |
 | 9 | Grafana 10.2.0 | Provisioned dashboards invisible to Viewer users (403) | Grafana 10.4.19; dashboards in a named folder |
 | 10 | `02-enable-xstream.sql` | Verification query selected `INSTANCE_NAME` from `GV$PARAMETER` (`ORA-00904`) | `INST_ID` |
+| 11 | Kafka Overview dashboard + `kafka-alerts.yml` | CPU and heap panels empty and the 4 CPU/heap alerts could never fire: queries used `jvm_os_ProcessCpuLoad` (exported lowercase) and `jvm_memory_heap_*` (rule never matched the composite attribute) | `jvm_os_processcpuload`, built-in `jvm_memory_bytes_used/max{area="heap"}`; unit-tested |
+| 12 | Operations dashboard, connector-lag line | Assumed Debezium `debezium.oracle` MBeans; connector 1.7.0 exposes none, so the line is always empty | Documented as not available in 1.7.0; latency comes from Oracle capture/send and end-to-end metrics |
 
 ### Documentation gaps
 

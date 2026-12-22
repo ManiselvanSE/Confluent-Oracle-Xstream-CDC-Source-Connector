@@ -13,7 +13,7 @@ groups:
           description: "Kafka broker has been unreachable for more than 1 minute."
 
       - alert: KafkaBrokerHighCPU
-        expr: jvm_os_ProcessCpuLoad{job="kafka-broker"} > 0.9
+        expr: jvm_os_processcpuload{job="kafka-broker"} > 0.9
         for: 5m
         labels:
           severity: warning
@@ -22,7 +22,7 @@ groups:
           description: "CPU usage is above 90% for more than 5 minutes."
 
       - alert: KafkaBrokerHighMemory
-        expr: (jvm_memory_heap_used{job="kafka-broker"} / jvm_memory_heap_max{job="kafka-broker"}) > 0.9
+        expr: (jvm_memory_bytes_used{area="heap",job="kafka-broker"} / jvm_memory_bytes_max{area="heap",job="kafka-broker"}) > 0.9
         for: 5m
         labels:
           severity: warning
@@ -42,7 +42,7 @@ groups:
           description: "Kafka Connect has been unreachable for more than 1 minute."
 
       - alert: KafkaConnectHighCPU
-        expr: jvm_os_ProcessCpuLoad{job="kafka-connect"} > 0.9
+        expr: jvm_os_processcpuload{job="kafka-connect"} > 0.9
         for: 5m
         labels:
           severity: warning
@@ -51,7 +51,7 @@ groups:
           description: "CPU usage is above 90% for more than 5 minutes."
 
       - alert: KafkaConnectHighMemory
-        expr: (jvm_memory_heap_used{job="kafka-connect"} / jvm_memory_heap_max{job="kafka-connect"}) > 0.9
+        expr: (jvm_memory_bytes_used{area="heap",job="kafka-connect"} / jvm_memory_bytes_max{area="heap",job="kafka-connect"}) > 0.9
         for: 5m
         labels:
           severity: warning
