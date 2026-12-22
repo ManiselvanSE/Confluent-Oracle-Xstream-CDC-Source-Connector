@@ -27,13 +27,13 @@
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ OCI Compute VM: Oracle Linux 9, Docker Compose, Oracle Instant Client                │
 │                                                                                      │
-│  Kafka Connect (1 worker, tasks.max=1) + Oracle XStream CDC Source connector         │
-│        | JsonConverter (schemas disabled)                                            │
+│  Kafka Connect (1 worker): Oracle XStream CDC Source + optional PostgreSQL JDBC sink │
+│        | JSON (default) or Avro + Schema Registry (JDBC sink path)                   │
 │        v                                                                             │
-│  Kafka KRaft: kafka1, kafka2, kafka3 (RF 3)  ->  racdb.ORDERMGMT.<TABLE> topics      │
-│  Schema Registry (deployed; used only if you switch to Avro / JSON Schema)           │
+│  Kafka KRaft: kafka1, kafka2, kafka3 (RF 3) -> racdb[_avro].ORDERMGMT.<TABLE> topics │
+│  Schema Registry (used in Avro mode)                                                 │
 │                                                                                      │
-│  Optional: cdc-consumer -> PostgreSQL            (downstream/)                       │
+│  Optional: PostgreSQL <- cdc-consumer (JSON mode) or JDBC sink (Avro mode)           │
 │  Optional: JMX exporters, Kafka Exporter, Prometheus, Grafana  (monitoring/)         │
 │  Optional: Oracle exporter -> RAC CDB :1521, read-only c##cdc_monitor                │
 │  SQL*Plus (Instant Client): setup, load and failover scripts -> RAC :1521            │
@@ -63,10 +63,12 @@ instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JS
 | **RAC instance 1 / 2** | Database instances | DB nodes | One owns the XStream queue (capture + outbound); the other takes over on failover |
 | **SCAN listener** | Oracle Grid Infrastructure | DB subnet | Entry point on 1521; routes the XStream queue service to the owner instance |
 | **Connector VM** | OCI Compute (Oracle Linux 9) | VCN, VM subnet | Docker host; Oracle Instant Client mounted into Connect (OCI thick driver) |
-| **Kafka Connect** | Container | Connector VM | Oracle XStream CDC Source connector; **single worker** (not HA in this lab) |
+| **Kafka Connect** | Container | Connector VM | Oracle XStream CDC Source connector, plus the optional PostgreSQL JDBC sink; **single worker** (not HA in this lab) |
 | **Kafka** | 3 containers, KRaft | Connector VM | RF 3; topics `racdb.ORDERMGMT.<TABLE>` |
-| **Schema Registry** | Container | Connector VM | Deployed but unused with the default JSON converter |
-| **cdc-consumer + PostgreSQL** | Containers (optional) | Connector VM | Idempotent downstream example ([downstream/](../downstream/README.md)) |
+| **Schema Registry** | Container | Connector VM | Used in Avro mode (JDBC sink path); idle with the default JSON converter |
+| **PostgreSQL** | Container (optional) | Connector VM | Downstream target, port 5432 bound to localhost ([downstream/](../downstream/README.md)) |
+| **PostgreSQL JDBC sink** | Connector in Kafka Connect (optional) | Connector VM | Debezium JDBC sink, Avro mode: typed tables, upserts, deletes |
+| **cdc-consumer** | Container (optional) | Connector VM | Python consumer, JSON mode: current state + change log |
 | **Prometheus, Grafana, JMX / Kafka exporters** | Containers (optional) | Connector VM | [monitoring/](../monitoring/README.md) |
 | **Oracle exporter** | Container (optional) | Connector VM | Read-only `c##cdc_monitor` connection to the RAC CDB on 1521 |
 | **Admin workstation / Bastion** | — | Outside or public subnet | SSH to the VM; UIs via SSH tunnel |

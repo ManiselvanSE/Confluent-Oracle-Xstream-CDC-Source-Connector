@@ -12,6 +12,20 @@ import sys
 from collections import Counter
 
 
+AVRO_PRIMITIVES = {"null", "boolean", "int", "long", "float", "double", "bytes", "string"}
+
+
+def unwrap(v):
+    """Undo Avro JSON union encoding ({"string": "x"} -> "x", {"ns.Value": {...}} -> {...})."""
+    if isinstance(v, dict):
+        if len(v) == 1:
+            (k, inner), = v.items()
+            if k in AVRO_PRIMITIVES or "." in k:
+                return unwrap(inner)
+        return {k: unwrap(x) for k, x in v.items()}
+    return v
+
+
 def parse(lines, run_id):
     prefix = f"FO-{run_id}-"
     seen = Counter()
@@ -22,7 +36,7 @@ def parse(lines, run_id):
         if not line.startswith("{"):
             continue
         try:
-            rec = json.loads(line)
+            rec = unwrap(json.loads(line))   # no-op for plain JSON (JSON mode)
         except json.JSONDecodeError:
             continue
         if rec.get("op") not in ("c", "r"):

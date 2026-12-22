@@ -30,6 +30,13 @@ rules:
       connector: "$1"
       task: "$2"
     type: GAUGE
+  # Sink task metrics (PostgreSQL JDBC sink, Avro mode) -> downstream throughput
+  - pattern: kafka.connect<type=sink-task-metrics, connector=(.+), task=(.+)><>(sink-record-read-rate|sink-record-send-rate|sink-record-read-total|sink-record-send-total|put-batch-avg-time-ms|put-batch-max-time-ms|sink-record-active-count)
+    name: kafka_connect_sink_task_metrics_$3
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
   # Task error metrics -> data quality / error alerts
   - pattern: kafka.connect<type=task-error-metrics, connector=(.+), task=(.+)><>(total-record-errors|total-record-failures|total-records-skipped|total-retries|total-errors-logged|last-error-timestamp)
     name: kafka_connect_task_error_$3

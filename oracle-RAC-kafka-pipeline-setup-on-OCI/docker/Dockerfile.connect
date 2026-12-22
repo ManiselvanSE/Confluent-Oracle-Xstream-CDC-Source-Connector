@@ -21,6 +21,12 @@ USER appuser
 # Install Oracle XStream CDC connector from Confluent Hub
 RUN confluent-hub install --no-prompt confluentinc/kafka-connect-oracle-xstream-cdc-source:latest
 
+# Debezium JDBC sink connector (Apache 2.0) for the optional PostgreSQL sink path (Avro mode).
+# Understands the CDC change-event envelope natively: upserts, deletes, table creation, type mapping.
+ARG DEBEZIUM_JDBC_VERSION=2.7.4.Final
+RUN curl -sfL "https://repo1.maven.org/maven2/io/debezium/debezium-connector-jdbc/${DEBEZIUM_JDBC_VERSION}/debezium-connector-jdbc-${DEBEZIUM_JDBC_VERSION}-plugin.tar.gz" \
+    | tar -xz -C /usr/share/confluent-hub-components
+
 # Entrypoint copies Oracle JARs (ojdbc8, xstreams) from mounted Instant Client into connector lib
 # OCI driver requires these in the plugin classpath
 COPY connect-entrypoint.sh /connect-entrypoint.sh

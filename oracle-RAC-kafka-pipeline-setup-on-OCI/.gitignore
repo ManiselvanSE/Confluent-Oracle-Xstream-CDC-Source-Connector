@@ -30,3 +30,4 @@ data/
 
 # Active optional Prometheus scrape targets (copied by start scripts)
 monitoring/prometheus/scrape.d/*.yml
+xstream-connector/oracle-xstream-rac-docker-avro.json

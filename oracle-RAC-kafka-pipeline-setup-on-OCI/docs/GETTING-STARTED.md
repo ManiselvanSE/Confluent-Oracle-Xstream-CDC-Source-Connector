@@ -102,7 +102,9 @@ Basic OCI Console navigation, Linux shell, and SQL*Plus. No prior Kafka or XStre
 | Schema Registry | Docker | CP 7.9 | Deployed by default | Only used if you switch to Avro or JSON Schema |
 | Prometheus, Grafana, JMX exporters, Kafka Exporter | Docker | Prometheus 2.47, Grafana 10.2 | Optional | Dashboards and alerts ([monitoring/](../monitoring/README.md)) |
 | Oracle Database Observability Exporter | Docker | 1.x | Optional | XStream/RAC metrics: capture state, failover detection |
-| PostgreSQL + `cdc-consumer` | Docker | PostgreSQL 16, Python 3.12 | Optional | Downstream apply example ([downstream/](../downstream/README.md)) |
+| PostgreSQL | Docker | PostgreSQL 16 | Optional | Downstream target ([downstream/](../downstream/README.md)) |
+| Debezium JDBC sink connector | Kafka Connect (installed in the image) | 2.7.4 | Optional | Writes typed PostgreSQL tables (Avro mode) |
+| `cdc-consumer` | Docker | Python 3.12 | Optional | Python apply example (JSON mode) |
 
 ---
 
@@ -356,7 +358,7 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 | **Operational monitoring** | Restart with `./docker/scripts/start-docker-cluster-with-monitoring.sh`, then open Grafana through a tunnel: `ssh -i <key>.pem -L 3000:localhost:3000 opc@<vm-ip>` → http://localhost:3000 (user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `docker/.env`) | *Kafka Overview* and *Oracle XStream CDC - Operations* dashboards: health, per-hop throughput, latency, alerts. Guide: [OPERATIONAL-MONITORING.md](../monitoring/docs/OPERATIONAL-MONITORING.md) |
 | **Oracle-side metrics and failover detection** | Create the monitoring user ([`19-create-monitoring-user.sql`](../oracle-database/19-create-monitoring-user.sql)), set `ORACLE_MONITOR_*` in `docker/.env`, run `./docker/scripts/start-oracle-exporter.sh` | Which instance runs XStream, capture and outbound state, capture latency |
 | **RAC failover** | [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md) | Abort or relocate the XStream instance under load, then check Kafka for gaps (expect zero) |
-| **Downstream apply** | `./docker/scripts/start-downstream.sh` → [downstream/README.md](../downstream/README.md) | A PostgreSQL copy kept in sync, with idempotent writes and end-to-end latency metrics |
+| **Downstream to PostgreSQL** | [downstream/README.md](../downstream/README.md): Option A `./docker/scripts/start-downstream.sh` (Python consumer); Option B switch to Avro mode, then `./docker/scripts/deploy-jdbc-sink.sh` | A PostgreSQL copy kept in sync, either as typed tables (JDBC sink connector) or as current state + change history (Python consumer) |
 | **Throughput** | `ORDMGMT_PWD='<pwd>' ./oracle-database/run-generate-heavy-cdc-load.sh 100000` (needs `tnsnames.ora`, see [oracle-database/README.md](../oracle-database/README.md)) → [load-testing/](../load-testing/README.md), [PERFORMANCE-OPTIMIZATION.md](PERFORMANCE-OPTIMIZATION.md) | How fast changes flow and where the bottleneck is |
 | **Add your own table** | [`11-add-table-to-cdc.sql`](../oracle-database/11-add-table-to-cdc.sql), [`13-onboard-mtx-transaction-items.md`](../oracle-database/13-onboard-mtx-transaction-items.md) | Extending CDC to new tables |
 
@@ -381,7 +383,8 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 
    ```bash
    cd ~/oracle-RAC-kafka-pipeline-setup-on-OCI
-   curl -s -X DELETE localhost:8083/connectors/oracle-xstream-rac-connector
+   for c in postgres-jdbc-sink oracle-xstream-rac-connector-avro oracle-xstream-rac-connector; do
+     curl -s -X DELETE localhost:8083/connectors/$c; done
    docker compose -f docker/docker-compose.yml -f docker/docker-compose.monitoring.yml \
      -f docker/docker-compose.downstream.yml down -v --remove-orphans   # also removes the optional Oracle exporter
    ```

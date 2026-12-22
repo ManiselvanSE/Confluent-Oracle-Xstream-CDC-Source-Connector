@@ -667,7 +667,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Each line is one hop of the pipeline. Lines should track each other; a line that drops while the one before it stays up points at the bottleneck. Oracle capture includes all captured tables, the connector only the included ones.",
+      "description": "Each line is one hop of the pipeline. Lines should track each other; a line that drops while the one before it stays up points at the bottleneck. Oracle capture includes all captured tables, the connector only the included ones. Hop 5 shows either the Python consumer (JSON mode) or the JDBC sink connector (Avro mode).",
       "gridPos": {
         "h": 8,
         "w": 16,
@@ -726,8 +726,17 @@
             "uid": "prometheus"
           },
           "expr": "cdc:downstream_apply_rate:1m",
-          "legendFormat": "5 Applied to PostgreSQL",
+          "legendFormat": "5a Applied to PostgreSQL (Python consumer)",
           "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(cdc:jdbc_sink_write_rate)",
+          "legendFormat": "5b Applied to PostgreSQL (JDBC sink)",
+          "refId": "G"
         }
       ],
       "options": {

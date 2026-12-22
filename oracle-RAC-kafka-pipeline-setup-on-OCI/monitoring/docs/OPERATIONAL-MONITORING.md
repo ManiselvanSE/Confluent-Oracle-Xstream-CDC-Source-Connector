@@ -71,7 +71,7 @@ The panel **Changes per second through each hop** plots the same flow at five po
 | 2 Outbound → connector | `cdc:oracle_outbound_send_rate:1m` | `rate(oracledb_xstream_outbound_total_messages_sent[2m])` |
 | 3 Connector poll / write | `cdc:connector_poll_rate`, `cdc:connector_write_rate` | `kafka_connect_source_task_metrics_source_record_{poll,write}_rate` |
 | 4 Kafka CDC topics | `cdc:kafka_cdc_messages_in:rate1m` | `rate(kafka_topic_partition_current_offset{topic=~"racdb\\..*"}[1m])` |
-| 5 Applied to target | `cdc:downstream_apply_rate:1m` | `rate(cdc_consumer_events_total[1m])` |
+| 5 Applied to target | `cdc:downstream_apply_rate:1m` (Python consumer) / `cdc:jdbc_sink_write_rate` (JDBC sink) | `rate(cdc_consumer_events_total[1m])` / `kafka_connect_sink_task_metrics_sink_record_send_rate` |
 
 **How to read it:** under steady load the lines run close together. The first line that drops below the one before it is the bottleneck. For example, if capture is high and the connector is low, look at connector tuning ([PERFORMANCE-OPTIMIZATION.md](../../docs/PERFORMANCE-OPTIMIZATION.md)). Oracle capture counts every captured table; the connector counts only tables in `table.include.list`.
 

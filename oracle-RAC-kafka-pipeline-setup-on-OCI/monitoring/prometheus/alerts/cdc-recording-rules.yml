@@ -20,12 +20,15 @@ groups:
         expr: sum by (connector) (kafka_connect_source_task_metrics_source_record_write_rate)
       # Hop 4: Messages landing on CDC topics
       - record: cdc:kafka_cdc_messages_in:rate1m
-        expr: sum(rate(kafka_topic_partition_current_offset{topic=~"racdb\\..*"}[1m]))
+        expr: sum(rate(kafka_topic_partition_current_offset{topic=~"racdb(_avro)?\\..*"}[1m]))
       - record: cdc:kafka_cdc_messages_in_by_topic:rate1m
-        expr: sum by (topic) (rate(kafka_topic_partition_current_offset{topic=~"racdb\\..*"}[1m]))
+        expr: sum by (topic) (rate(kafka_topic_partition_current_offset{topic=~"racdb(_avro)?\\..*"}[1m]))
       # Hop 5: Applied downstream
       - record: cdc:downstream_apply_rate:1m
         expr: sum(rate(cdc_consumer_events_total[1m]))
+      # Hop 5 (Avro mode): PostgreSQL JDBC sink connector
+      - record: cdc:jdbc_sink_write_rate
+        expr: sum by (connector) (kafka_connect_sink_task_metrics_sink_record_send_rate)
 
   - name: cdc-latency
     interval: 15s

@@ -45,7 +45,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 | 3 | **Live end-to-end demo** | Insert a row in Oracle and watch it arrive as a Debezium-style event in Kafka | [docs/DEMO.md](docs/DEMO.md) | A 10-minute customer demo script |
 | 4 | **Onboard new tables** | Add a table to the capture/outbound rules and to the connector without rebuilding | `11-add-table-to-cdc.sql`, [`13-onboard-mtx-transaction-items.md`](oracle-database/13-onboard-mtx-transaction-items.md) | Repeatable runbook for extending CDC scope |
 | 5 | **RAC high availability (failover)** | Relocate or abort the instance running XStream under load; restart a broker or Connect | [docs/RAC-FAILOVER-LAB.md](docs/RAC-FAILOVER-LAB.md), `17`/`18` SQL, `verify-cdc-sequence.sh` | Evidence that **no committed change is lost** (zero gaps), and how much duplication and downtime to expect |
-| 6 | **Deliver CDC to a target system** | Apply CDC events to PostgreSQL as current state plus a change log | [downstream/](downstream/README.md) | Idempotent, SCN-ordered apply that absorbs duplicates and handles deletes |
+| 6 | **Deliver CDC to a target system** | Apply CDC events to PostgreSQL, either with a **JDBC sink connector** (typed tables, Avro + Schema Registry) or a readable Python consumer (current state + change log) | [downstream/](downstream/README.md) | Idempotent upserts and deletes that absorb duplicates after failovers |
 | 7 | **Observe the pipeline** | Run Prometheus, Grafana and JMX exporters with ready-made dashboards and alerts | [monitoring/](monitoring/README.md) | Connector and Kafka throughput, lag and health at a glance |
 | 8 | **Operational health at a glance** | Open the *Oracle XStream CDC - Operations* dashboard: one status per layer (Oracle capture, connector attached, tasks, brokers, RAC instances, firing alerts) | [monitoring/docs/OPERATIONAL-MONITORING.md](monitoring/docs/OPERATIONAL-MONITORING.md#o1-pipeline-health-at-a-glance) | Answer "is CDC flowing, and if not, which layer is broken?" in seconds |
 | 9 | **Throughput per hop and bottleneck detection** | Compare changes/sec at each hop: Oracle capture → XStream outbound → connector → Kafka topics → target | [monitoring/docs/OPERATIONAL-MONITORING.md](monitoring/docs/OPERATIONAL-MONITORING.md#o2-throughput-per-hop-and-bottleneck-finding), Oracle exporter | Find the first hop that falls behind, instead of guessing |
@@ -93,13 +93,13 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ OCI Compute VM: Oracle Linux 9, Docker Compose, Oracle Instant Client                │
 │                                                                                      │
-│  Kafka Connect (1 worker, tasks.max=1) + Oracle XStream CDC Source connector         │
-│        | JsonConverter (schemas disabled)                                            │
+│  Kafka Connect (1 worker): Oracle XStream CDC Source + optional PostgreSQL JDBC sink │
+│        | JSON (default) or Avro + Schema Registry (JDBC sink path)                   │
 │        v                                                                             │
-│  Kafka KRaft: kafka1, kafka2, kafka3 (RF 3)  ->  racdb.ORDERMGMT.<TABLE> topics      │
-│  Schema Registry (deployed; used only if you switch to Avro / JSON Schema)           │
+│  Kafka KRaft: kafka1, kafka2, kafka3 (RF 3) -> racdb[_avro].ORDERMGMT.<TABLE> topics │
+│  Schema Registry (used in Avro mode)                                                 │
 │                                                                                      │
-│  Optional: cdc-consumer -> PostgreSQL            (downstream/)                       │
+│  Optional: PostgreSQL <- cdc-consumer (JSON mode) or JDBC sink (Avro mode)           │
 │  Optional: JMX exporters, Kafka Exporter, Prometheus, Grafana  (monitoring/)         │
 │  Optional: Oracle exporter -> RAC CDB :1521, read-only c##cdc_monitor                │
 │  SQL*Plus (Instant Client): setup, load and failover scripts -> RAC :1521            │
@@ -176,7 +176,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 - [monitoring/README.md](monitoring/README.md) – **Monitoring setup** (Grafana, Prometheus, JMX exporters)
 - [load-testing/README.md](load-testing/README.md) – **Load testing** (end-to-end CDC load and Kafka capacity step tests)
 - [docs/RAC-FAILOVER-LAB.md](docs/RAC-FAILOVER-LAB.md) – **RAC failover lab**: abort or relocate the XStream instance under load and prove zero data loss
-- [downstream/README.md](downstream/README.md) – **Downstream example**: idempotent CDC consumer that maintains a PostgreSQL copy (insert/update/delete)
+- [downstream/README.md](downstream/README.md) – **Downstream to PostgreSQL**: JDBC sink connector (typed tables) or a Python consumer (insert/update/delete, idempotent)
 - [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) – **Ultra high-throughput tuning** (connector, JVM, GC, serialization) — validated **>10K records/sec** on a 500K-row load in this lab environment (see doc for setup; results vary by environment)
 
 ### Demo Flow (5 steps)
@@ -209,7 +209,8 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 │       ├── complete-migration-on-vm.sh
 │       ├── increase-rf-to-3.sh
 │       ├── verify-cdc-sequence.sh  # RAC failover lab: gap/duplicate check
-│       ├── start-downstream.sh     # Optional PostgreSQL consumer
+│       ├── start-downstream.sh     # Optional PostgreSQL + Python consumer
+│       ├── deploy-jdbc-sink.sh     # Optional PostgreSQL JDBC sink connector
 │       └── install-docker.sh
 ├── oracle-database/                # SQL scripts (run 01→14 in order)
 │   ├── 01-14*.sql                  # Schema, XStream, outbound, verification
@@ -225,6 +226,7 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 ├── xstream-connector/              # Connector config
 │   ├── README.md
 │   ├── oracle-xstream-rac-docker.json.example   # copy to oracle-xstream-rac-docker.json (git-ignored)
+│   ├── oracle-xstream-rac-docker-avro.json.example  # Avro mode (for the JDBC sink)
 │   └── oracle-xstream-rac-connector.properties.example
 ├── monitoring/                     # Monitoring stack (optional)
 │   ├── README.md
@@ -236,7 +238,8 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 │   └── scripts/
 ├── downstream/                     # Optional: CDC consumer -> PostgreSQL (idempotent apply)
 │   ├── README.md
-│   ├── consumer/                   # cdc_to_postgres.py + Dockerfile
+│   ├── consumer/                   # cdc_to_postgres.py + Dockerfile (JSON mode)
+│   ├── jdbc-sink/                  # PostgreSQL JDBC sink connector config (Avro mode)
 │   └── sql/explore.sql
 ├── load-testing/                   # Kafka throughput load testing
 │   ├── README.md
@@ -367,7 +370,12 @@ Pass criterion: **zero gaps**. Duplicates are expected with at-least-once delive
 
 ## Downstream Example (PostgreSQL)
 
-[downstream/](downstream/README.md) completes the pipeline with a small, readable Python consumer that applies CDC events to PostgreSQL: a `cdc_current` table (latest row state) and a `cdc_events` change log. It shows idempotent writes, SCN ordering, delete handling and commit-after-write offset management.
+[downstream/](downstream/README.md) completes the pipeline into **PostgreSQL** (a container on the connector VM) in one of two ways:
+
+- **JDBC sink connector** (Debezium JDBC sink in the same Connect worker, Avro mode): typed tables per source table, upserts and deletes, tables created automatically. Deploy with `./docker/scripts/deploy-jdbc-sink.sh`.
+- **Python consumer** (JSON mode, default): a small, readable program that maintains a `cdc_current` table and a `cdc_events` change log, showing idempotent writes, SCN ordering and commit-after-write offsets.
+
+An XStream outbound server serves one client, so the source runs in either JSON or Avro mode. See the [comparison](downstream/README.md).
 
 ```bash
 ./docker/scripts/start-downstream.sh

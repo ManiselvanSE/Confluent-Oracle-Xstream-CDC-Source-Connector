@@ -1,22 +1,24 @@
 #!/bin/bash
-# Pre-create CDC topics on 3-broker cluster (replication factor 3)
-# Run from project root: ./docker/scripts/precreate-topics.sh
+# Pre-create CDC topics on the 3-broker cluster (replication factor 3)
+# Run from project root:
+#   ./docker/scripts/precreate-topics.sh               # JSON mode (topic prefix racdb)
+#   ./docker/scripts/precreate-topics.sh racdb_avro    # Avro mode (JDBC sink path)
 
 set -e
 
+PREFIX="${1:-racdb}"
 BOOTSTRAP="localhost:9092"
 KAFKA_TOPICS="docker exec kafka1 kafka-topics"
-# Alternative if kafka-topics not in PATH: docker exec kafka1 /usr/bin/kafka-topics
+TABLES="REGIONS COUNTRIES LOCATIONS WAREHOUSES EMPLOYEES PRODUCT_CATEGORIES PRODUCTS CUSTOMERS CONTACTS ORDERS ORDER_ITEMS INVENTORIES NOTES MTX_TRANSACTION_ITEMS"
 
-echo "Pre-creating CDC topics (replication-factor=3)..."
+echo "Pre-creating CDC topics for prefix '$PREFIX' (replication-factor=3)..."
 
-for topic in __orcl-schema-changes.racdb __cflt-oracle-heartbeat.racdb \
-  racdb.ORDERMGMT.REGIONS racdb.ORDERMGMT.COUNTRIES racdb.ORDERMGMT.LOCATIONS \
-  racdb.ORDERMGMT.WAREHOUSES racdb.ORDERMGMT.EMPLOYEES racdb.ORDERMGMT.PRODUCT_CATEGORIES \
-  racdb.ORDERMGMT.PRODUCTS racdb.ORDERMGMT.CUSTOMERS racdb.ORDERMGMT.CONTACTS \
-  racdb.ORDERMGMT.ORDERS racdb.ORDERMGMT.ORDER_ITEMS racdb.ORDERMGMT.INVENTORIES \
-  racdb.ORDERMGMT.NOTES racdb.ORDERMGMT.MTX_TRANSACTION_ITEMS \
-  racdb.XSTRPDB.ORDERMGMT.REGIONS racdb.XSTRPDB.ORDERMGMT.MTX_TRANSACTION_ITEMS; do
+topics="__orcl-schema-changes.$PREFIX __cflt-oracle-heartbeat.$PREFIX"
+for t in $TABLES; do topics="$topics $PREFIX.ORDERMGMT.$t"; done
+# Some connector versions include the PDB name in the topic
+topics="$topics $PREFIX.XSTRPDB.ORDERMGMT.REGIONS $PREFIX.XSTRPDB.ORDERMGMT.MTX_TRANSACTION_ITEMS"
+
+for topic in $topics; do
   $KAFKA_TOPICS --bootstrap-server $BOOTSTRAP --create --if-not-exists \
     --topic "$topic" --partitions 1 --replication-factor 3 2>/dev/null || true
 done
