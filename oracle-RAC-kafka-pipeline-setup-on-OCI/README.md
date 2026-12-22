@@ -359,15 +359,25 @@ docker exec -i postgres psql -U cdc -d cdc < downstream/sql/explore.sql
 
 ## Screenshots
 
-### Operations dashboard: load test and failovers (real RAC)
+All captures come from the [reference deployment](docs/REFERENCE-DEPLOYMENT.md) on a real 2-node Oracle RAC 19c. Times are IST (UTC+5:30).
+
+### Operations dashboard: load test and failovers
 
 ![Oracle XStream CDC - Operations dashboard during load test and failovers](screenshots/grafana-cdc-operations-overview.png)
 
-*Real data from the reference deployment: 200K-row load test, then failover scenarios A (planned relocation), C (broker loss) and D (Connect restart). Times in IST (UTC+5:30).* Full dashboard: [load test and A, C, D](screenshots/grafana-cdc-operations-load-and-failovers.png) · [unplanned instance abort (B)](screenshots/grafana-cdc-operations-failover.png).
+*A 200K-row load test, then failover scenarios A (planned relocation), C (broker loss) and D (Connect restart). Pipeline health on top, changes per second at every hop, and end-to-end latency (p95 ≈ 1 min while the Python consumer caught up with the burst). The rising "Target freshness" line after ~21:40 is expected: the lab had switched to Avro mode, so the Python consumer was idle.* Full dashboard: [load test and A, C, D](screenshots/grafana-cdc-operations-load-and-failovers.png).
 
-### Kafka Overview dashboard (original lab environment)
+### RAC failover: unplanned instance crash (scenario B)
 
-![Oracle XStream CDC - Grafana Kafka Overview](screenshots/grafana-cdc-overview.png)
+![RAC and failover row during the instance abort](screenshots/grafana-cdc-failover-rac-row.png)
+
+*The instance running XStream was aborted: open instances drop 2 → 1 (and return after restart), the XStream owner moves 2 → 1 at the recovery step, and Oracle capture and the connector catch up together once the connector re-attaches (orange band = critical alerts firing). Result: zero missing changes.* Full dashboard: [scenario B](screenshots/grafana-cdc-operations-failover.png).
+
+### Kafka Overview dashboard
+
+![Oracle XStream CDC - Kafka Overview](screenshots/grafana-kafka-overview.png)
+
+*JVM CPU and heap for brokers, Connect and Schema Registry, scrape targets, topic and connector throughput during a 150K-row load. The throughput panels average over 5 minutes, so short bursts read lower than the actual rate.*
 
 ---
 
@@ -438,16 +448,13 @@ This project is licensed under the [MIT License](../LICENSE) of the parent repos
 
 ## About the Kafka Overview screenshot
 
-The [Kafka Overview screenshot](#kafka-overview-dashboard-original-lab-environment) comes from the original lab environment (before the reference deployment) and shows the **Oracle XStream CDC – Kafka Overview** Grafana dashboard. It captures real-time performance metrics for the CDC pipeline streaming changes from Oracle RAC to Kafka.
+The [Kafka Overview screenshot](#kafka-overview-dashboard) is from the reference deployment. The panels cover:
+- **CPU and JVM heap** for each broker, Connect and Schema Registry (`jvm_os_processcpuload`, `jvm_memory_bytes_used{area="heap"}`)
+- **Targets Up:** scrape health of every exporter
+- **Kafka and CDC throughput:** messages/sec into CDC topics; **connector throughput:** records/sec written by the XStream connector
+- **Consumer group lag** for downstream consumers
 
-**What it shows:** Time-series panels for system health (kafka-exporter, Prometheus, schema-registry), topic partitions, Kafka throughput (messages/sec), Oracle XStream CDC throughput from RAC, and the Oracle XStream Connector throughput (records/sec). The synchronized spikes around 22:30 demonstrate successful end-to-end flow after a heavy-load insert test.
-
-**Key features visible:**
-- **Kafka Throughput** and **Oracle XStream CDC Throughput** show message rate into CDC topics.
-- **Oracle XStream Connector Throughput** shows records/sec (>10K records/sec on a 500K-row load in that environment; the reference deployment measured ~15K changes/s end to end, see [reference results](docs/REFERENCE-DEPLOYMENT.md#throughput)).
-- **Topic Partitions** and **Connector Rate (current)** panels help monitor steady-state vs. burst activity.
-
-**Context:** This dashboard is part of the optional monitoring stack (see [monitoring/README.md](monitoring/README.md)). Run the heavy-load script (`oracle-database/run-generate-heavy-cdc-load.sh 500000`) to generate throughput spikes. See [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) for tuning and validated results.
+The dashboard is part of the optional monitoring stack (see [monitoring/README.md](monitoring/README.md)). For per-hop throughput, latency and failover detection use the **Operations** dashboard ([OPERATIONAL-MONITORING.md](monitoring/docs/OPERATIONAL-MONITORING.md)). An older capture from the original lab environment is kept in [archive/screenshots/](archive/screenshots/).
 
 ---
 

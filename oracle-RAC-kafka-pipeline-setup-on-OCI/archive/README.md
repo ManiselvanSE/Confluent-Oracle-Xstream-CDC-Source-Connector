@@ -10,6 +10,7 @@ Everything was moved, not deleted, with its git history intact (`git log --follo
 | `docs/IMPLEMENTATION-GUIDE.md` | Earlier end-to-end guide, overlaps Getting Started, includes bare-metal migration | [Getting Started](../docs/GETTING-STARTED.md) |
 | `docs/EXECUTION-GUIDE.md` | Legacy standalone install (Confluent Platform on the VM, `admin-commands/` scripts that aren't in the repo) | [Getting Started](../docs/GETTING-STARTED.md) |
 | `docs/OCI-VM-SETUP.md` | VCN/VM steps, superseded | [Getting Started › Phases 1 and 3](../docs/GETTING-STARTED.md#phase-1-network) |
+| `screenshots/grafana-cdc-overview-original.png` | Kafka Overview capture from the original lab environment (CPU/heap panels empty because of a since-fixed metric-name bug) | [screenshots/grafana-kafka-overview.png](../screenshots/grafana-kafka-overview.png) |
 | `docs/OCI-DB-SYSTEM-SETUP.md` (+ `screenshots/oci-db-system-*`) | Redacted Console screenshots of an earlier DB System | [Getting Started › Phase 2](../docs/GETTING-STARTED.md#phase-2-oracle-rac-db-system) |
 | `docs/VALIDATION.md` | RAC check via an external script | [Getting Started › 3.4](../docs/GETTING-STARTED.md#34-test-connectivity-to-rac-once-phase-2-is-done), [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql) |
 | `docs/DEMO.md` | Presenter script with legacy paths | [Getting Started › Phase 6](../docs/GETTING-STARTED.md#phase-6-verify-end-to-end), README demo section |
