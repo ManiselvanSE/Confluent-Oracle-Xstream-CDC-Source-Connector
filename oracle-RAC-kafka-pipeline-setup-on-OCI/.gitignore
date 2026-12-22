@@ -1,0 +1,32 @@
+# Secrets - do not commit
+docker/.env
+monitoring/agents/
+xstream-connector/oracle-xstream-rac.json
+xstream-connector/oracle-xstream-rac-docker.json
+xstream-connector/oracle-xstream-rac-docker.json.local.bak
+xstream-connector/oracle-xstream-rac-connector.properties
+oracle-database/tnsnames.ora
+
+# Redaction venv
+.venv-redact/
+
+# Logs
+*.log
+logs/
+
+# Confluent / Kafka data (if run locally)
+/var/lib/kafka-data/
+/tmp/kraft-combined-logs/
+data/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
+
+# Active optional Prometheus scrape targets (copied by start scripts)
+monitoring/prometheus/scrape.d/*.yml

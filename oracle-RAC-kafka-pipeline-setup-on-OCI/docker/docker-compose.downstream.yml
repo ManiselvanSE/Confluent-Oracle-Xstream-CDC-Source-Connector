@@ -1,0 +1,43 @@
+# Optional downstream example: PostgreSQL target + Python CDC consumer
+# Use together with the main compose file:
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.downstream.yml up -d --build postgres cdc-consumer
+# Or: ./docker/scripts/start-downstream.sh
+# See downstream/README.md
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    environment:
+      POSTGRES_DB: cdc
+      POSTGRES_USER: cdc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}  # set POSTGRES_PASSWORD in docker/.env
+    ports:
+      - "127.0.0.1:5432:5432"   # localhost only
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cdc -d cdc"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  cdc-consumer:
+    build:
+      context: ../downstream/consumer
+    container_name: cdc-consumer
+    environment:
+      BOOTSTRAP_SERVERS: kafka1:29092,kafka2:29092,kafka3:29092
+      TOPIC_PATTERN: ${CDC_TOPIC_PATTERN:-^racdb\..*ORDERMGMT\..*}
+      GROUP_ID: cdc-to-postgres
+      PG_DSN: host=postgres dbname=cdc user=cdc password=${POSTGRES_PASSWORD:-change-me}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka1:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

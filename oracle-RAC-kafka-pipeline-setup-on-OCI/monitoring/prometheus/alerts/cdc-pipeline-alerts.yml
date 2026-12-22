@@ -1,0 +1,177 @@
+# Operational alerts for the Oracle RAC -> XStream -> Kafka CDC pipeline.
+# Runbook for each alert: monitoring/docs/OPERATIONAL-MONITORING.md#alert-runbook
+# Thresholds are starting points for this lab; tune them to your SLOs.
+# Alerts on optional components only evaluate when that component's metrics exist.
+groups:
+  # ---------------------------------------------------------------------------
+  # Connector health and stalls
+  # ---------------------------------------------------------------------------
+  - name: cdc-connector
+    rules:
+      - alert: CDCConnectorTaskFailed
+        expr: cdc:connector_tasks_failed > 0
+        for: 1m
+        labels: {severity: critical, layer: connector}
+        annotations:
+          summary: "Connector {{ $labels.connector }} has {{ $value }} FAILED task(s)"
+          description: "CDC is stopped for this connector. Check the task trace and restart failed tasks."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectortaskfailed"
+
+      - alert: CDCConnectorNotRunning
+        expr: (sum(cdc:connector_tasks_running) or vector(0)) == 0 and on() up{job="kafka-connect"} == 1
+        for: 2m
+        labels: {severity: critical, layer: connector}
+        annotations:
+          summary: "No CDC connector task is RUNNING"
+          description: "Connect is up but no connector task is running (not deployed, paused, or failed)."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectornotrunning"
+
+      - alert: CDCConnectorStalled
+        expr: cdc:oracle_capture_rate:1m > 0 and on() (sum(cdc:connector_write_rate) or vector(0)) == 0
+        for: 5m
+        labels: {severity: critical, layer: connector}
+        annotations:
+          summary: "Oracle is capturing changes but the connector writes nothing to Kafka"
+          description: "Capture rate {{ $value | humanize }}/s with zero connector writes for 5m: the connector is stuck or detached."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectorstalled"
+
+      - alert: CDCConnectorRecordErrors
+        expr: sum by (connector) (increase(kafka_connect_task_error_total_record_errors[5m])) > 0
+        for: 0m
+        labels: {severity: warning, layer: connector}
+        annotations:
+          summary: "Connector {{ $labels.connector }} hit {{ $value | humanize }} record errors in 5m"
+          description: "Records failed conversion or production. Check Connect logs for the error and offending table."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectorrecorderrors"
+
+      - alert: CDCConnectorOffsetCommitFailing
+        expr: max by (connector) (kafka_connect_connector_task_offset_commit_failure_percentage) > 0
+        for: 5m
+        labels: {severity: warning, layer: connector}
+        annotations:
+          summary: "Offset commits failing for {{ $labels.connector }}"
+          description: "If the task restarts now, more changes will be redelivered (duplicates). Usually a Kafka availability problem."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectoroffsetcommitfailing"
+
+  # ---------------------------------------------------------------------------
+  # Oracle RAC / XStream (requires the optional oracle-exporter)
+  # ---------------------------------------------------------------------------
+  - name: cdc-oracle
+    rules:
+      - alert: OracleExporterDown
+        expr: up{job="oracle-exporter"} == 0
+        for: 2m
+        labels: {severity: warning, layer: oracle}
+        annotations:
+          summary: "Oracle exporter cannot be scraped. XStream/RAC alerts are blind"
+          description: "Check docker logs oracle-exporter (credentials, SCAN reachability, CDB service name)."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#oracleexporterdown"
+
+      - alert: XStreamFailoverDetected
+        expr: changes(cdc:xstream_owner_instance[10m]) > 0
+        for: 0m
+        labels: {severity: warning, layer: oracle}
+        annotations:
+          summary: "XStream moved to RAC instance {{ with query \"cdc:xstream_owner_instance\" }}{{ . | first | value }}{{ end }}"
+          description: "XStream queue ownership changed in the last 10 minutes (instance failure or planned relocation). Capture and the outbound server restarted on the new owner; confirm the connector reconnected."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#xstreamfailoverdetected"
+
+      - alert: RACInstanceDown
+        expr: cdc:rac_open_instances < max_over_time(cdc:rac_open_instances[6h])
+        for: 1m
+        labels: {severity: critical, layer: oracle}
+        annotations:
+          summary: "RAC running with {{ $value }} open instance(s), fewer than earlier"
+          description: "A RAC instance is down. The cluster has no spare capacity for another failure."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#racinstancedown"
+
+      - alert: XStreamCaptureNotRunning
+        expr: (sum(oracledb_xstream_capture_up) or vector(0)) == 0 and on() up{job="oracle-exporter"} == 1
+        for: 3m
+        labels: {severity: critical, layer: oracle}
+        annotations:
+          summary: "XStream capture process is not running on any instance"
+          description: "No changes are being mined from redo. Expected briefly during failover; longer means capture is disabled or aborted."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#xstreamcapturenotrunning"
+
+      - alert: XStreamComponentDisabled
+        expr: oracledb_xstream_config_enabled == 0
+        for: 2m
+        labels: {severity: critical, layer: oracle}
+        annotations:
+          summary: "XStream {{ $labels.component }} {{ $labels.name }} is {{ $labels.status }}"
+          description: "The component is not ENABLED in the dictionary. It will not restart on its own."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#xstreamcomponentdisabled"
+
+      - alert: XStreamOutboundNotAttached
+        expr: (sum(oracledb_xstream_outbound_attached) or vector(0)) == 0 and on() up{job="oracle-exporter"} == 1
+        for: 3m
+        labels: {severity: critical, layer: oracle}
+        annotations:
+          summary: "No connector is attached to the XStream outbound server"
+          description: "The connector is not receiving changes from Oracle. Changes accumulate in XStream until it reconnects."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#xstreamoutboundnotattached"
+
+      - alert: XStreamCaptureLatencyHigh
+        expr: cdc:oracle_capture_latency_seconds > 120 and on() cdc:oracle_capture_rate:1m > 0
+        for: 5m
+        labels: {severity: warning, layer: oracle}
+        annotations:
+          summary: "XStream capture is {{ $value | humanizeDuration }} behind redo"
+          description: "Capture is active but behind. Typical causes: redo burst, streams pool pressure, slow archive log access."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#xstreamcapturelatencyhigh"
+
+  # ---------------------------------------------------------------------------
+  # End-to-end latency and downstream (requires the optional cdc-consumer)
+  # ---------------------------------------------------------------------------
+  - name: cdc-latency
+    rules:
+      - alert: CDCEndToEndLatencyHigh
+        expr: cdc:e2e_latency_seconds:p95 > 30
+        for: 5m
+        labels: {severity: warning, layer: end-to-end}
+        annotations:
+          summary: "p95 end-to-end CDC latency is {{ $value | humanizeDuration }}"
+          description: "Oracle commit to target commit exceeds the 30s objective. Compare per-hop latency panels to find the slow hop."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcendtoendlatencyhigh"
+
+      - alert: CDCConsumerLagGrowing
+        expr: cdc:consumer_lag:sum > 1000 and deriv(cdc:consumer_lag:sum[10m]) > 0
+        for: 10m
+        labels: {severity: warning, layer: downstream}
+        annotations:
+          summary: "Consumer group {{ $labels.consumergroup }} lag {{ $value | humanize }} and growing"
+          description: "The downstream consumer is slower than the CDC stream."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconsumerlaggrowing"
+
+      - alert: CDCDownstreamConsumerStuck
+        expr: time() - cdc_consumer_last_commit_timestamp_seconds > 300 and on() sum(cdc:consumer_lag:sum{consumergroup="cdc-to-postgres"}) > 0
+        for: 2m
+        labels: {severity: critical, layer: downstream}
+        annotations:
+          summary: "Downstream consumer has not committed for 5+ minutes while lag exists"
+          description: "Check docker logs cdc-consumer and PostgreSQL availability."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcdownstreamconsumerstuck"
+
+  # ---------------------------------------------------------------------------
+  # Kafka durability
+  # ---------------------------------------------------------------------------
+  - name: cdc-kafka
+    rules:
+      - alert: KafkaBrokerCountLow
+        expr: kafka_brokers < 3
+        for: 1m
+        labels: {severity: critical, layer: kafka}
+        annotations:
+          summary: "Only {{ $value }} of 3 Kafka brokers are in the cluster"
+          description: "CDC topics use RF=3; one more broker loss can make partitions unavailable."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#kafkabrokercountlow"
+
+      - alert: KafkaUnderReplicatedPartitions
+        expr: sum(kafka_topic_partition_under_replicated_partition) > 0
+        for: 2m
+        labels: {severity: warning, layer: kafka}
+        annotations:
+          summary: "{{ $value }} under-replicated partition(s)"
+          description: "Some partitions have fewer in-sync replicas than configured: durability is reduced."
+          runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#kafkaunderreplicatedpartitions"

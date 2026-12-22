@@ -1,0 +1,65 @@
+# Recording rules for operational CDC monitoring.
+# Pre-compute the per-hop throughput and latency signals used by the
+# "Oracle XStream CDC - Operations" dashboard and by cdc-pipeline-alerts.yml.
+# Naming: level:metric:operation (Prometheus convention).
+# Metrics from optional components (oracle-exporter, cdc-consumer) produce no data until enabled.
+groups:
+  - name: cdc-throughput
+    interval: 15s
+    rules:
+      # Hop 1: Oracle capture (changes mined from redo, all RAC threads)
+      - record: cdc:oracle_capture_rate:1m
+        expr: sum(rate(oracledb_xstream_capture_total_messages_captured[2m]))
+      # Hop 2: Outbound server -> connector
+      - record: cdc:oracle_outbound_send_rate:1m
+        expr: sum(rate(oracledb_xstream_outbound_total_messages_sent[2m]))
+      # Hop 3: Connector polled from XStream / wrote to Kafka
+      - record: cdc:connector_poll_rate
+        expr: sum by (connector) (kafka_connect_source_task_metrics_source_record_poll_rate)
+      - record: cdc:connector_write_rate
+        expr: sum by (connector) (kafka_connect_source_task_metrics_source_record_write_rate)
+      # Hop 4: Messages landing on CDC topics
+      - record: cdc:kafka_cdc_messages_in:rate1m
+        expr: sum(rate(kafka_topic_partition_current_offset{topic=~"racdb\\..*"}[1m]))
+      - record: cdc:kafka_cdc_messages_in_by_topic:rate1m
+        expr: sum by (topic) (rate(kafka_topic_partition_current_offset{topic=~"racdb\\..*"}[1m]))
+      # Hop 5: Applied downstream
+      - record: cdc:downstream_apply_rate:1m
+        expr: sum(rate(cdc_consumer_events_total[1m]))
+
+  - name: cdc-latency
+    interval: 15s
+    rules:
+      # Oracle: age of the newest captured / sent change (see idle-database caveat in the docs)
+      - record: cdc:oracle_capture_latency_seconds
+        expr: max(oracledb_xstream_capture_latency_seconds)
+      - record: cdc:oracle_outbound_send_latency_seconds
+        expr: max(oracledb_xstream_outbound_send_latency_seconds)
+      # Connector: how far behind the source the connector is (only if debezium MBeans are exposed)
+      - record: cdc:connector_behind_source_seconds
+        expr: max(debezium_oracle_millisecondsbehindsource{context="streaming"}) / 1000
+      # End-to-end: Oracle change -> committed in the target (downstream consumer)
+      - record: cdc:e2e_latency_seconds:p50
+        expr: histogram_quantile(0.50, sum by (le) (rate(cdc_consumer_end_to_end_latency_seconds_bucket[5m])))
+      - record: cdc:e2e_latency_seconds:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(cdc_consumer_end_to_end_latency_seconds_bucket[5m])))
+      - record: cdc:e2e_latency_seconds:p99
+        expr: histogram_quantile(0.99, sum by (le) (rate(cdc_consumer_end_to_end_latency_seconds_bucket[5m])))
+      # Freshness: how old is the newest change the target has seen
+      - record: cdc:downstream_freshness_seconds
+        expr: time() - max(cdc_consumer_last_source_event_timestamp_seconds > 0)
+      # Backlog waiting in Kafka for the downstream consumer group
+      - record: cdc:consumer_lag:sum
+        expr: sum by (consumergroup) (kafka_consumergroup_lag)
+
+  - name: cdc-health
+    interval: 15s
+    rules:
+      - record: cdc:connector_tasks_running
+        expr: sum by (connector) (kafka_connect_worker_connector_task_count{state="running"})
+      - record: cdc:connector_tasks_failed
+        expr: sum by (connector) (kafka_connect_worker_connector_task_count{state="failed"})
+      - record: cdc:rac_open_instances
+        expr: max(oracledb_rac_open_instances)
+      - record: cdc:xstream_owner_instance
+        expr: max(oracledb_xstream_queue_owner_instance)

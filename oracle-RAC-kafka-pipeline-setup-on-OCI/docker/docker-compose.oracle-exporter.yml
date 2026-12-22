@@ -1,0 +1,23 @@
+# Optional: Oracle Database Observability Exporter with XStream/RAC custom metrics
+# Use with the monitoring stack:
+#   ./docker/scripts/start-oracle-exporter.sh
+# Requires in docker/.env: ORACLE_MONITOR_PASSWORD, ORACLE_MONITOR_CONNECT_STRING
+# (create the user with oracle-database/19-create-monitoring-user.sql)
+# See monitoring/docs/OPERATIONAL-MONITORING.md
+
+services:
+  oracle-exporter:
+    # Oracle's official exporter. Check container-registry.oracle.com for the latest 1.x tag.
+    image: container-registry.oracle.com/database/observability-exporter:${ORACLE_EXPORTER_VERSION:-1.5.1}
+    container_name: oracle-exporter
+    environment:
+      DB_USERNAME: ${ORACLE_MONITOR_USER:-c##cdc_monitor}
+      DB_PASSWORD: ${ORACLE_MONITOR_PASSWORD:?Set ORACLE_MONITOR_PASSWORD in docker/.env}
+      # CDB root service via SCAN, e.g. racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521/<cdb-service>
+      DB_CONNECT_STRING: ${ORACLE_MONITOR_CONNECT_STRING:?Set ORACLE_MONITOR_CONNECT_STRING in docker/.env}
+      CUSTOM_METRICS: /exporter/xstream-metrics.toml
+    volumes:
+      - ../monitoring/oracle-exporter/xstream-metrics.toml:/exporter/xstream-metrics.toml:ro
+    ports:
+      - "127.0.0.1:9161:9161"
+    restart: unless-stopped

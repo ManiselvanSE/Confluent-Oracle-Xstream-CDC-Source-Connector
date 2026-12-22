@@ -1,0 +1,115 @@
+# JMX Exporter config for Kafka Connect
+# Exposes Connect worker and connector metrics for Prometheus
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+whitelistObjectNames:
+  - "kafka.connect:*"
+  - "kafka.consumer:*"
+  - "kafka.producer:*"
+  - "java.lang:*"
+  - "debezium.oracle:*"   # connector streaming metrics, if your connector version exposes them
+rules:
+  # ---------------------------------------------------------------------------
+  # Operational monitoring (see monitoring/docs/OPERATIONAL-MONITORING.md)
+  # Rules are matched top-down; these specific rules must stay above the generic ones.
+  # ---------------------------------------------------------------------------
+  # Task state per connector -> failure detection
+  - pattern: kafka.connect<type=connect-worker-metrics, connector=(.+)><>connector-(running|failed|paused|unassigned|restarting|destroyed)-task-count
+    name: kafka_connect_worker_connector_task_count
+    labels:
+      connector: "$1"
+      state: "$2"
+    type: GAUGE
+  - pattern: kafka.connect<type=connect-worker-metrics><>(connector-count|task-count|connector-startup-failure-total|task-startup-failure-total)
+    name: kafka_connect_worker_$1
+    type: GAUGE
+  # Source task counters and activity -> throughput and stall detection
+  - pattern: kafka.connect<type=source-task-metrics, connector=(.+), task=(.+)><>(source-record-poll-total|source-record-write-total|source-record-active-count|poll-batch-avg-time-ms|poll-batch-max-time-ms)
+    name: kafka_connect_source_task_metrics_$3
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
+  # Task error metrics -> data quality / error alerts
+  - pattern: kafka.connect<type=task-error-metrics, connector=(.+), task=(.+)><>(total-record-errors|total-record-failures|total-records-skipped|total-retries|total-errors-logged|last-error-timestamp)
+    name: kafka_connect_task_error_$3
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
+  # Offset commit health -> restart/replay risk
+  - pattern: kafka.connect<type=connector-task-metrics, connector=(.+), task=(.+)><>(offset-commit-avg-time-ms|offset-commit-max-time-ms|offset-commit-failure-percentage|offset-commit-success-percentage|running-ratio|pause-ratio|batch-size-avg)
+    name: kafka_connect_connector_task_$3
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
+  # Debezium-style streaming metrics (MilliSecondsBehindSource etc.). Only present if the
+  # connector registers debezium.oracle MBeans; check: curl -s connect:9991/metrics | grep debezium
+  - pattern: debezium.oracle<type=connector-metrics, context=(.+), server=(.+), task=(.+)><>(MilliSecondsBehindSource|MilliSecondsSinceLastEvent|TotalNumberOfEventsSeen|NumberOfCommittedTransactions|QueueRemainingCapacity|QueueTotalCapacity|Connected)
+    name: debezium_oracle_$4
+    labels:
+      context: "$1"
+      server: "$2"
+      task: "$3"
+    type: GAUGE
+  - pattern: debezium.oracle<type=connector-metrics, context=(.+), server=(.+)><>(MilliSecondsBehindSource|MilliSecondsSinceLastEvent|TotalNumberOfEventsSeen|NumberOfCommittedTransactions|QueueRemainingCapacity|QueueTotalCapacity|Connected)
+    name: debezium_oracle_$3
+    labels:
+      context: "$1"
+      server: "$2"
+    type: GAUGE
+  # ---------------------------------------------------------------------------
+  # Source task metrics - connector throughput (Kafka 3.x format: type=source-task-metrics, no "name" in ObjectName)
+  - pattern: kafka.connect<type=source-task-metrics, connector=(.+), task=(.+)><>source-record-write-rate
+    name: kafka_connect_source_task_metrics_source_record_write_rate
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
+  - pattern: kafka.connect<type=source-task-metrics, connector=(.+), task=(.+)><>source-record-poll-rate
+    name: kafka_connect_source_task_metrics_source_record_poll_rate
+    labels:
+      connector: "$1"
+      task: "$2"
+    type: GAUGE
+  - pattern: kafka.connect<type=(.+), name=(.+), connector=(.+), task=(.*)><>Value
+    name: kafka_connect_$1_$2
+    labels:
+      connector: "$3"
+      task: "$4"
+    type: GAUGE
+  - pattern: kafka.connect<type=(.+), name=(.+)><>Value
+    name: kafka_connect_$1_$2
+    type: GAUGE
+  - pattern: kafka.connect<type=(.+), name=(.+), connector=(.+), task=(.*)><>Count
+    name: kafka_connect_$1_$2
+    labels:
+      connector: "$3"
+      task: "$4"
+    type: COUNTER
+  - pattern: kafka.connect<type=(.+), name=(.+), connector=(.+), task=(.*)><>(OneMinuteRate|FiveMinuteRate|FifteenMinuteRate|MeanRate)
+    name: kafka_connect_$1_$2
+    labels:
+      connector: "$3"
+      task: "$4"
+    type: GAUGE
+  - pattern: kafka.connect<type=(.+), name=(.+)><>Count
+    name: kafka_connect_$1_$2
+    type: COUNTER
+  - pattern: kafka.consumer<type=(.+), name=(.+), client-id=(.+), topic=(.+), partition=(.*)><>Value
+    name: kafka_consumer_$1_$2
+    labels:
+      client_id: "$3"
+      topic: "$4"
+      partition: "$5"
+    type: GAUGE
+  - pattern: java.lang<type=Memory><>HeapMemoryUsage\.(used|committed|max)
+    name: jvm_memory_heap_$1
+    type: GAUGE
+  - pattern: java.lang<type=OperatingSystem><>((ProcessCpuTime|SystemCpuLoad|ProcessCpuLoad))
+    name: jvm_os_$1
+    type: GAUGE
+  - pattern: java.lang<type=Threading><>ThreadCount
+    name: jvm_threads_count
+    type: GAUGE

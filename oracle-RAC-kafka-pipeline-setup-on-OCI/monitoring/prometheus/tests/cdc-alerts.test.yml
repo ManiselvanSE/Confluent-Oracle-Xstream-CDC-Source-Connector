@@ -1,0 +1,98 @@
+# Unit tests for the CDC alert rules. Run:
+#   docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" --entrypoint promtool \
+#     prom/prometheus:v2.47.0 test rules /etc/prometheus/tests/cdc-alerts.test.yml
+rule_files:
+  - ../alerts/cdc-recording-rules.yml
+  - ../alerts/cdc-pipeline-alerts.yml
+evaluation_interval: 15s
+
+tests:
+  # XStream queue ownership moves from instance 1 to 2 at minute 10
+  - interval: 1m
+    input_series:
+      - series: 'oracledb_xstream_queue_owner_instance{queue_table="SYS.Q_TBL"}'
+        values: '1x10 2x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: XStreamFailoverDetected
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: XStreamFailoverDetected
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: oracle}
+            exp_annotations:
+              summary: "XStream moved to RAC instance 2"
+              description: "XStream queue ownership changed in the last 10 minutes (instance failure or planned relocation). Capture and the outbound server restarted on the new owner; confirm the connector reconnected."
+              runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#xstreamfailoverdetected"
+      - eval_time: 21m
+        alertname: XStreamFailoverDetected
+        exp_alerts: []
+
+  # One of two RAC instances disappears at minute 10
+  - interval: 1m
+    input_series:
+      - series: 'oracledb_rac_open_instances'
+        values: '2x10 1x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RACInstanceDown
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: RACInstanceDown
+        exp_alerts:
+          - exp_labels: {severity: critical, layer: oracle}
+            exp_annotations:
+              summary: "RAC running with 1 open instance(s), fewer than earlier"
+              description: "A RAC instance is down. The cluster has no spare capacity for another failure."
+              runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#racinstancedown"
+
+  # Oracle keeps capturing (counter grows) but the connector stops writing at minute 10
+  - interval: 1m
+    input_series:
+      - series: 'oracledb_xstream_capture_total_messages_captured{inst_id="1",capture_name="CONFLUENT_XOUT1",state="CAPTURING CHANGES"}'
+        values: '0+600x30'
+      - series: 'kafka_connect_source_task_metrics_source_record_write_rate{connector="oracle-xstream-rac-connector",task="0"}'
+        values: '10x10 0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CDCConnectorStalled
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: CDCConnectorStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, layer: connector}
+            exp_annotations:
+              summary: "Oracle is capturing changes but the connector writes nothing to Kafka"
+              description: "Capture rate 10/s with zero connector writes for 5m: the connector is stuck or detached."
+              runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectorstalled"
+
+  # A connector task goes FAILED at minute 5
+  - interval: 1m
+    input_series:
+      - series: 'kafka_connect_worker_connector_task_count{connector="oracle-xstream-rac-connector",state="failed"}'
+        values: '0x5 1x5'
+      - series: 'kafka_connect_worker_connector_task_count{connector="oracle-xstream-rac-connector",state="running"}'
+        values: '1x5 0x5'
+      - series: 'up{job="kafka-connect"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: CDCConnectorTaskFailed
+        exp_alerts: []
+      # Recording-rule indirection adds up to one evaluation interval (15s) of delay
+      - eval_time: 8m
+        alertname: CDCConnectorTaskFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, layer: connector, connector: oracle-xstream-rac-connector}
+            exp_annotations:
+              summary: "Connector oracle-xstream-rac-connector has 1 FAILED task(s)"
+              description: "CDC is stopped for this connector. Check the task trace and restart failed tasks."
+              runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectortaskfailed"
+      - eval_time: 9m
+        alertname: CDCConnectorNotRunning
+        exp_alerts:
+          - exp_labels: {severity: critical, layer: connector}
+            exp_annotations:
+              summary: "No CDC connector task is RUNNING"
+              description: "Connect is up but no connector task is running (not deployed, paused, or failed)."
+              runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectornotrunning"

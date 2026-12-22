@@ -1,0 +1,7 @@
+# Enabled by docker/scripts/start-downstream.sh (copied into scrape.d/)
+scrape_configs:
+  - job_name: cdc-consumer
+    static_configs:
+      - targets: ["cdc-consumer:8000"]
+        labels:
+          component: downstream

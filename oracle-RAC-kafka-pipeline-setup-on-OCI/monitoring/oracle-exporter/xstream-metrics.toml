@@ -1,0 +1,105 @@
+# Custom metrics for the Oracle Database Observability Exporter
+# (container-registry.oracle.com/database/observability-exporter)
+#
+# Connect the exporter to the CDB root (not the PDB) as c##cdc_monitor
+# (oracle-database/19-create-monitoring-user.sql). Each [[metric]] produces
+# oracledb_<context>_<column>, e.g. oracledb_xstream_capture_up.
+#
+# Used by: monitoring/prometheus/alerts/cdc-*.yml and the
+# "Oracle XStream CDC - Operations" Grafana dashboard.
+
+# --- RAC topology ------------------------------------------------------------
+# One series per OPEN instance. An aborted instance disappears from gv$instance,
+# so alerts compare the current count to the recent maximum.
+[[metric]]
+context = "rac_instance"
+labels = ["inst_id", "instance_name", "host_name"]
+metricsdesc = { up = "1 for each RAC instance that is OPEN." }
+request = '''
+SELECT TO_CHAR(inst_id) AS inst_id, instance_name, host_name, 1 AS up
+FROM   gv$instance
+WHERE  status = 'OPEN'
+'''
+
+[[metric]]
+context = "rac"
+metricsdesc = { open_instances = "Number of OPEN RAC instances." }
+request = "SELECT COUNT(*) AS open_instances FROM gv$instance WHERE status = 'OPEN'"
+
+# --- XStream placement (failover detection) -----------------------------------
+# Capture and the outbound server run on the instance that owns the XStream queue.
+# A change in owner_instance means XStream failed over or was relocated.
+[[metric]]
+context = "xstream_queue"
+labels = ["queue_table"]
+metricsdesc = { owner_instance = "RAC instance number that owns the XStream queue (capture + outbound run here).", primary_instance = "Preferred owner instance (0 = not set).", secondary_instance = "Failover owner instance (0 = not set)." }
+request = '''
+SELECT qt.owner || '.' || qt.queue_table AS queue_table,
+       qt.owner_instance, qt.primary_instance, qt.secondary_instance
+FROM   dba_capture c
+JOIN   dba_queues q        ON q.owner = c.queue_owner AND q.name = c.queue_name
+JOIN   dba_queue_tables qt ON qt.owner = q.owner AND qt.queue_table = q.queue_table
+WHERE  c.capture_name = 'CONFLUENT_XOUT1'
+'''
+
+# --- Configured status (enabled / disabled / aborted) -------------------------
+[[metric]]
+context = "xstream_config"
+labels = ["component", "name", "status"]
+metricsdesc = { enabled = "1 if the component is ENABLED, 0 if DISABLED or ABORTED." }
+request = '''
+SELECT 'capture' AS component, capture_name AS name, status,
+       CASE status WHEN 'ENABLED' THEN 1 ELSE 0 END AS enabled
+FROM   dba_capture WHERE capture_name = 'CONFLUENT_XOUT1'
+UNION ALL
+SELECT 'apply', apply_name, status, CASE status WHEN 'ENABLED' THEN 1 ELSE 0 END
+FROM   dba_apply WHERE apply_name = 'XOUT'
+'''
+
+# --- Capture process: running state, throughput, latency ----------------------
+# latency_seconds = now - creation time of the last captured change. On an idle
+# database it grows even though capture is healthy; use a heartbeat (see
+# OPERATIONAL-MONITORING.md) if you alert on it.
+[[metric]]
+context = "xstream_capture"
+labels = ["inst_id", "capture_name", "state"]
+metricsdesc = { up = "1 if the capture process is running on this instance.", total_messages_captured = "Changes captured since capture started.", total_messages_enqueued = "Changes enqueued for the outbound server since capture started.", latency_seconds = "Seconds between now and the last captured change's creation time." }
+metricstype = { total_messages_captured = "counter", total_messages_enqueued = "counter" }
+request = '''
+SELECT TO_CHAR(inst_id) AS inst_id, capture_name,
+       TRIM(REGEXP_SUBSTR(state, '^[^:(]+')) AS state  -- drop SCN details so the label stays stable,
+       1 AS up,
+       total_messages_captured,
+       total_messages_enqueued,
+       ROUND((CAST(SYSTIMESTAMP AS DATE) - NVL(capture_message_create_time, CAST(SYSTIMESTAMP AS DATE))) * 86400) AS latency_seconds
+FROM   gv$xstream_capture
+WHERE  capture_name = 'CONFLUENT_XOUT1'
+'''
+
+# --- Outbound server: is the connector attached, and how fast is it sending? ---
+[[metric]]
+context = "xstream_outbound"
+labels = ["inst_id", "server_name", "state"]
+metricsdesc = { attached = "1 if the outbound server process is running (the connector is attached).", total_messages_sent = "Changes sent to the connector since the outbound server started.", send_latency_seconds = "Seconds between now and the creation time of the last change sent to the connector." }
+metricstype = { total_messages_sent = "counter" }
+request = '''
+SELECT TO_CHAR(inst_id) AS inst_id, server_name,
+       TRIM(REGEXP_SUBSTR(state, '^[^:(]+')) AS state  -- drop SCN details so the label stays stable,
+       1 AS attached,
+       total_messages_sent,
+       ROUND((CAST(SYSTIMESTAMP AS DATE) - NVL(last_sent_message_create_time, CAST(SYSTIMESTAMP AS DATE))) * 86400) AS send_latency_seconds
+FROM   gv$xstream_outbound_server
+WHERE  server_name = 'XOUT'
+'''
+
+# --- Streams pool (memory used by XStream) ------------------------------------
+[[metric]]
+context = "streams_pool"
+labels = ["inst_id"]
+metricsdesc = { used_bytes = "Bytes allocated in the streams pool on this instance." }
+request = '''
+SELECT TO_CHAR(inst_id) AS inst_id, SUM(bytes) AS used_bytes
+FROM   gv$sgastat
+WHERE  pool = 'streams pool'
+GROUP  BY inst_id
+'''
