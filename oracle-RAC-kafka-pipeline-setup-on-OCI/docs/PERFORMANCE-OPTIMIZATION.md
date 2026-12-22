@@ -111,7 +111,6 @@ Add to Connect container via `KAFKA_OPTS` or `CONNECT_JAVA_OPTS`:
 # -XX:-TieredCompilation (removes tiered; C2 only after warmup)
 
 # Avoid biased locking in high-contention paths
--XX:-UseBiasedLocking
 
 # Large pages (if available; requires host config)
 # -XX:+UseLargePages
@@ -155,7 +154,6 @@ connect:
       -XX:G1HeapRegionSize=16m
       -Xms4g -Xmx4g
       -XX:+UseStringDeduplication
-      -XX:-UseBiasedLocking
 ```
 
 ---
@@ -388,7 +386,7 @@ Validated on Oracle RAC (XSTRPDB) → Kafka Connect → Kafka, with optimization
 **Configuration used:**
 - Connector: `query.fetch.size=50000`, `max.queue.size=262144`, `max.batch.size=65536`
 - Producer: `batch.size=1MB`, `linger.ms=50`, `compression.type=lz4`
-- JVM: G1GC, 4 GB heap, `UseStringDeduplication`, `-UseBiasedLocking`
+- JVM: G1GC, 4 GB heap, `UseStringDeduplication`
 
 **How to reproduce:**
 ```bash
@@ -442,7 +440,6 @@ connect:
       -XX:G1HeapRegionSize=16m
       -Xms4g -Xmx4g
       -XX:+UseStringDeduplication
-      -XX:-UseBiasedLocking
   deploy:
     resources:
       limits:

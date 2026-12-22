@@ -253,7 +253,7 @@ curl -s -X POST -H "Content-Type: application/json" \
 
 ### 4.7 Set Replication Factor to 3 (Optional)
 
-If topics were created with RF < 3:
+New clusters already create the CDC topics (`precreate-topics.sh`) and the Kafka Connect internal topics (`_connect-configs`, `_connect-offsets`, `_connect-status`) with RF 3. For a cluster created earlier with RF < 3, raise all of them, every partition, in place:
 
 ```bash
 ./docker/scripts/increase-rf-to-3.sh

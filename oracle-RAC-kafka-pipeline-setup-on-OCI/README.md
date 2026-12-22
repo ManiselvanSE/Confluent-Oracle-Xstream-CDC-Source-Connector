@@ -207,7 +207,7 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 │       ├── precreate-topics.sh
 │       ├── deploy-connector.sh
 │       ├── complete-migration-on-vm.sh
-│       ├── increase-rf-to-3.sh
+│       ├── increase-rf-to-3.sh     # Raise existing CDC + Connect internal topics to RF 3
 │       ├── verify-cdc-sequence.sh  # RAC failover lab: gap/duplicate check
 │       ├── start-downstream.sh     # Optional PostgreSQL + Python consumer
 │       ├── deploy-jdbc-sink.sh     # Optional PostgreSQL JDBC sink connector

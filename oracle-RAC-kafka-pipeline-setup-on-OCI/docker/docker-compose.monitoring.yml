@@ -69,7 +69,6 @@ services:
         -XX:G1HeapRegionSize=16m
         -Xms4g -Xmx4g
         -XX:+UseStringDeduplication
-        -XX:-UseBiasedLocking
     ports:
       - "8083:8083"
       - "9994:9991"
