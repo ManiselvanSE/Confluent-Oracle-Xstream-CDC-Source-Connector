@@ -37,7 +37,7 @@ This page takes you from an empty OCI compartment to a running Oracle RAC → Ka
 | Phase | What | Hands-on | Wait | Checkpoint |
 |-------|------|----------|------|------------|
 | 1 | Network: VCN, subnets, security rules | 15 min | — | Subnets exist; 1521 open from the VCN |
-| 2 | Oracle RAC DB System | 15 min | **1–2+ h** provisioning | DB System *Available*, 2 nodes |
+| 2 | Oracle RAC DB System | 15 min | **2–3 h** provisioning | DB System *Available*, 2 nodes |
 | 3 | Connector VM: Docker, Instant Client, project | 30 min (run during phase 2's wait) | — | `sqlplus` reaches the RAC CDB |
 | 4 | Configure Oracle for XStream (SQL scripts) | 20 min | — | Outbound server `XOUT` exists, capture ENABLED |
 | 5 | Start Kafka + Connect, deploy the connector | 20 min | ~5 min snapshot | Connector RUNNING, topics populated |
@@ -94,14 +94,14 @@ Basic OCI Console navigation, Linux shell, and SQL*Plus. No prior Kafka or XStre
 |-----------|---------------|--------------|-----------|---------|
 | Oracle RAC (2 instances, ASM) | OCI Base Database Service VM DB System | 19c (21c also works) | **Required** | Source database; XStream Out |
 | XStream Out (capture `CONFLUENT_XOUT1`, outbound server `XOUT`) | Inside RAC | — | **Required** | Streams changes (LCRs) to the connector |
-| Connector VM | OCI Compute, Oracle Linux 9 | VM.Standard.E4.Flex, 4 OCPU / 16 GB+ | **Required** | Docker host |
+| Connector VM | OCI Compute, Oracle Linux 9 | 4 OCPU / 32 GB (reference: VM.Optimized3.Flex) | **Required** | Docker host |
 | Docker Engine + Compose plugin | Connector VM | Current | **Required** | Runs everything below |
 | Oracle Instant Client (Basic + SQL*Plus) | Connector VM | 19.x | **Required** | OCI driver for the connector; SQL*Plus for the setup scripts |
 | Kafka brokers ×3 (KRaft) | Docker | Confluent Platform 7.9 (Kafka 3.9) | **Required** | Stores CDC topics (RF 3) |
 | Kafka Connect + Oracle XStream CDC Source connector | Docker | CP 7.9 + connector from Confluent Hub | **Required** | Reads XStream, writes Kafka |
-| Schema Registry | Docker | CP 7.9 | Deployed by default | Only used if you switch to Avro or JSON Schema |
+| Schema Registry | Docker | CP 7.9 | Deployed by default | Used in Avro mode (JDBC sink path) |
 | Prometheus, Grafana, JMX exporters, Kafka Exporter | Docker | Prometheus 2.47, Grafana 10.4 | Optional | Dashboards and alerts ([monitoring/](../monitoring/README.md)) |
-| Oracle Database Observability Exporter | Docker | 1.x | Optional | XStream/RAC metrics: capture state, failover detection |
+| Oracle Database Observability Exporter | Docker | 1.5.1 | Optional | XStream/RAC metrics: capture state, failover detection |
 | PostgreSQL | Docker | PostgreSQL 16 | Optional | Downstream target ([downstream/](../downstream/README.md)) |
 | Debezium JDBC sink connector | Kafka Connect (installed in the image) | 3.1.2 | Optional | Writes typed PostgreSQL tables (Avro mode) |
 | `cdc-consumer` | Docker | Python 3.12 | Optional | Python apply example (JSON mode) |
@@ -121,8 +121,8 @@ Write these down as you go; later phases need them.
 | CDB name (`DB_NAME`) | `cdcdb` | What you typed in phase 2 | `database.dbname` in the connector config |
 | SYS password | — | What you typed in phase 2 | SYSDBA scripts |
 | `ordermgmt`, `c##xstrmadmin`, `c##cfltuser` passwords | — | You choose them in phase 4 (scripts prompt) | Load scripts, `06`, connector config |
-| XStream service name | `SYS$SYS.Q$_XOUT_<n>.<db_unique_name>...` | Query in phase 4 | `database.service.name` |
-| VM public IP | — | Phase 3 | SSH |
+| XStream service name | `SYS$C##XSTRMADMIN.Q$_XOUT_<n>.0.<DB_NAME>.<domain>` | Query in phase 4 | `database.service.name` |
+| VM IP | — | Phase 3 (public IP, or private IP via Bastion) | SSH |
 
 ---
 
@@ -177,7 +177,7 @@ Notes from the reference run:
    - **PDB name: `XSTRPDB`.** ⚠️ Every SQL script in this repo uses this PDB name. If you choose another name, replace `XSTRPDB` in `oracle-database/*` and the connector config.
    - Administrator (SYS) password: record it
    - Automatic backups: optional (you can turn them off for a lab)
-5. Click **Create DB system** and wait until the state is **Available** (typically 1–2+ hours; about 2.5 h in the reference run). **Do phase 3 while you wait.** The SCAN listener starts answering on 1521 before the database exists, so wait for *Available*, not for the port.
+5. Click **Create DB system** and wait until the state is **Available** (typically 2–3 hours; about 2.5 h in the reference run). **Do phase 3 while you wait.** The SCAN listener starts answering on 1521 before the database exists, so wait for *Available*, not for the port.
 6. When it's available, record the **SCAN hostname** (DB system details) and the **CDB and PDB connection strings** (Databases → your database → **DB connection**).
 
 > **Using an existing RAC instead?** Any Oracle 19c or 21c RAC with ASM works if the VM can reach its SCAN on 1521. Either create a PDB named `XSTRPDB` or replace the name in the scripts, and check the tablespace scripts (`01`, `04`), which assume the ASM disk group `+DATA`.
@@ -193,7 +193,7 @@ Notes from the reference run:
 OCI Console → **Compute → Instances → Create instance**:
 
 - Image: **Oracle Linux 9**
-- Shape: **VM.Standard.E4.Flex, 4 OCPUs, 16 GB** (use 32 GB if you plan to run monitoring and the downstream example together)
+- Shape: **4 OCPUs, 32 GB** (reference: VM.Optimized3.Flex; VM.Standard.E4/E5.Flex work too). 16 GB is enough only without monitoring and downstream.
 - Network: `cdc-lab-vcn`, **public** subnet, assign a public IPv4 address
 - Boot volume: **100 GB** or more (Kafka data lives on it). Oracle Linux images don't grow into a larger boot volume by themselves; run `sudo /usr/libexec/oci-growfs -y` once after login (the reference VM went from 30 GB to 483 GB usable).
 - Add your SSH public key
@@ -248,10 +248,11 @@ export CDB_SVC=<cdb-service-name>
 export PDB_SVC=XSTRPDB.<subnet>.<vcn>.oraclevcn.com
 
 nc -zv $SCAN 1521
-sqlplus -L "sys@//$SCAN:1521/$CDB_SVC as sysdba" <<< "select instance_name, host_name from gv\$instance;"
+printf 'select instance_name, host_name from gv$instance;\nexit\n' > /tmp/instances.sql
+sqlplus -L "sys@//$SCAN:1521/$CDB_SVC as sysdba" @/tmp/instances.sql
 ```
 
-Passing the user without a password makes SQL*Plus prompt for it, which keeps passwords out of your shell history.
+SQL*Plus prompts for the password, which keeps it out of your shell history. Keep the SQL in a file (`@file`) as shown: if you pipe SQL into `sqlplus` instead, the first piped line is taken as the password and the login fails.
 
 ✅ **Checkpoint:** Docker works, both jars are present, and the query lists **two** instances.
 
@@ -283,14 +284,15 @@ SYS="sys@//$SCAN:1521/$CDB_SVC as sysdba"
 Now get the **XStream service name** for the connector:
 
 ```bash
-sqlplus -s -L "$SYS" <<< "select distinct network_name from gv\$services where name like '%XOUT%';"
+printf "select distinct network_name from gv\$services where name like '%%XOUT%%';\nexit\n" > /tmp/xstream_service.sql
+sqlplus -s -L "$SYS" @/tmp/xstream_service.sql
 ```
 
-The service name's owner part depends on who ran `06`: run as `c##xstrmadmin` (as above) it looks like `SYS$C##XSTRMADMIN.Q$_XOUT_1.0.<DB_NAME>.<domain>`; older examples in this repo show `SYS$SYS.Q$_XOUT_…` because `06` was run as SYS there. Use whatever the query returns.
+With `06` run as `c##xstrmadmin` (as above) it looks like `SYS$C##XSTRMADMIN.Q$_XOUT_<n>.0.<DB_NAME>.<domain>` (it would be `SYS$SYS.Q$_XOUT_…` if `06` ran as SYS). The number changes whenever the outbound server is recreated, so always use what the query returns.
 
 > **Automating these scripts?** `01`, `04` and `19` prompt with `ACCEPT`, which SQL*Plus doesn't read from piped input. Either run them interactively, or replace each `ACCEPT <var> …` line with `DEFINE <var> = "<value>"` before feeding the script to SQL*Plus (the reference run used a small wrapper that did this and masked secrets in the output).
 
-✅ **Checkpoint:** `08` shows outbound `XOUT` with connect user `C##CFLTUSER`, capture `CONFLUENT_XOUT1` is ENABLED, and you have the `SYS$SYS.Q$_XOUT_...` service name. Optionally run [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql) to see which instance runs XStream.
+✅ **Checkpoint:** `08` shows outbound `XOUT` with connect user `C##CFLTUSER`, capture `CONFLUENT_XOUT1` is ENABLED, and you have the `SYS$C##XSTRMADMIN.Q$_XOUT_...` service name. Optionally run [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql) to see which instance runs XStream.
 
 ---
 
@@ -322,7 +324,7 @@ Set these fields:
 Then start everything:
 
 ```bash
-./docker/scripts/start-docker-cluster.sh          # or start-docker-cluster-with-monitoring.sh (see phase 7)
+./docker/scripts/start-docker-cluster-with-monitoring.sh   # what the reference run used; start-docker-cluster.sh skips Prometheus/Grafana
 ./docker/scripts/precreate-topics.sh
 ./docker/scripts/deploy-connector.sh
 
@@ -353,7 +355,7 @@ docker exec kafka1 kafka-console-consumer --bootstrap-server kafka1:29092,kafka2
 In another terminal, insert a row as `ordermgmt`:
 
 ```bash
-sqlplus -L "ordermgmt@//$SCAN:1521/$PDB_SVC" <<'SQL'
+cat > /tmp/hello.sql <<'SQL'
 INSERT INTO ordermgmt.mtx_transaction_items (
   transfer_id, party_id, user_type, entry_type, account_id, transfer_date, transaction_type,
   second_party, provider_id, txn_sequence_number, payment_type_id, second_party_provider_id,
@@ -361,7 +363,9 @@ INSERT INTO ordermgmt.mtx_transaction_items (
 VALUES ('TRF-HELLO', 'P001', 'REG', 'DR', 'ACC001', SYSDATE, 'TRANS',
         'P002', 1, 1, 1, 1, 'HELLO-CDC-1', 'COM', 'GettingStarted');
 COMMIT;
+exit
 SQL
+sqlplus -L "ordermgmt@//$SCAN:1521/$PDB_SVC" @/tmp/hello.sql
 ```
 
 Within a few seconds the consumer prints an event with `"op":"c"` and your row under `"after"`. Try an `UPDATE` (`"op":"u"`, with `before` and `after`) and a `DELETE` (`"op":"d"`).
@@ -375,7 +379,7 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 | Explore | Start here | What you'll see |
 |---------|------------|-----------------|
 | **Guided live demo** | [Phase 6](#phase-6-verify-end-to-end) and the README's [demo section](../README.md#demo-end-to-end-flow) | Insert/update/delete in Oracle and watch the events arrive |
-| **Operational monitoring** | Restart with `./docker/scripts/start-docker-cluster-with-monitoring.sh`, then open Grafana through a tunnel: `ssh -i <key>.pem -L 3000:localhost:3000 opc@<vm-ip>` → http://localhost:3000 (user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `docker/.env`) | *Kafka Overview* and *Oracle XStream CDC - Operations* dashboards: health, per-hop throughput, latency, alerts. Guide: [OPERATIONAL-MONITORING.md](../monitoring/docs/OPERATIONAL-MONITORING.md) |
+| **Operational monitoring** | Already running if you started with `start-docker-cluster-with-monitoring.sh`. Open Grafana through a tunnel: `ssh -i <key>.pem -L 3000:localhost:3000 opc@<vm-ip>` (private VM: add `-L 3000:localhost:3000` to the Bastion tunnel) → http://localhost:3000 (user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `docker/.env`) | *Kafka Overview* and *Oracle XStream CDC - Operations* dashboards: health, per-hop throughput, latency, alerts. Guide: [OPERATIONAL-MONITORING.md](../monitoring/docs/OPERATIONAL-MONITORING.md) |
 | **Oracle-side metrics and failover detection** | Create the monitoring user ([`19-create-monitoring-user.sql`](../oracle-database/19-create-monitoring-user.sql)), set `ORACLE_MONITOR_*` in `docker/.env`, run `./docker/scripts/start-oracle-exporter.sh` | Which instance runs XStream, capture and outbound state, capture latency |
 | **RAC failover** | [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md) | Abort or relocate the XStream instance under load, then check Kafka for gaps (expect zero) |
 | **Downstream to PostgreSQL** | [downstream/README.md](../downstream/README.md): Option A `./docker/scripts/start-downstream.sh` (Python consumer); Option B switch to Avro mode, then `./docker/scripts/deploy-jdbc-sink.sh` | A PostgreSQL copy kept in sync, either as typed tables (JDBC sink connector) or as current state + change history (Python consumer) |
@@ -391,7 +395,7 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 | Connector status | `curl -s localhost:8083/connectors/oracle-xstream-rac-connector/status \| jq` |
 | Restart failed tasks | `curl -s -X POST "localhost:8083/connectors/oracle-xstream-rac-connector/restart?includeTasks=true&onlyFailed=true"` |
 | Connect logs | `docker logs --since 10m connect` |
-| Stop / start the stack (data kept) | `./docker/scripts/stop-docker-cluster.sh` / `./docker/scripts/start-docker-cluster.sh` |
+| Stop / start the stack (data kept) | `./docker/scripts/stop-docker-cluster.sh` / `./docker/scripts/start-docker-cluster-with-monitoring.sh` |
 | XStream status in Oracle | `sqlplus -L "$SYS" @oracle-database/09-check-and-start-xstream.sql` |
 | Where XStream runs (RAC) | `sqlplus -L "$SYS" @oracle-database/17-rac-xstream-placement.sql` |
 
@@ -406,7 +410,7 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
    for c in postgres-jdbc-sink oracle-xstream-rac-connector-avro oracle-xstream-rac-connector; do
      curl -s -X DELETE localhost:8083/connectors/$c; done
    docker compose -f docker/docker-compose.yml -f docker/docker-compose.monitoring.yml \
-     -f docker/docker-compose.downstream.yml down -v --remove-orphans   # also removes the optional Oracle exporter
+     -f docker/docker-compose.downstream.yml -f docker/docker-compose.oracle-exporter.yml down -v --remove-orphans
    ```
 
 2. **Drop XStream in Oracle** (only if you keep the database; skip if you terminate it):
@@ -438,5 +442,8 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 | Only some topics appear | `04b` not run | Run `04b`, then make a change in the missing tables |
 | `permission denied` on a script | Folder copied without executable bits | `chmod +x docker/scripts/*.sh oracle-database/*.sh` |
 | `docker: permission denied` | Still in the old login session | Log out and back in after `install-docker.sh` |
+| `SP2-0306: Invalid option` right after `Enter password:` | SQL was piped into `sqlplus`, so the first line became the password | Put the SQL in a file and run `sqlplus … @file` (as in this guide) |
+| `libnsl.so.1: cannot open shared object file` | SQL*Plus on OL9 | `sudo dnf install -y libnsl` |
+| `ORA-20000` / `ORA-28003` creating users | OCI password policy | 2+ uppercase, 2+ lowercase, 2+ digits, 2+ special (`_ # -`) |
 
 More: [troubleshooting/TROUBLESHOOTING.md](../troubleshooting/TROUBLESHOOTING.md).

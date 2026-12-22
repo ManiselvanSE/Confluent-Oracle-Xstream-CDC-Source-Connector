@@ -112,11 +112,13 @@ Each scenario uses its own `run_id`, so results don't mix.
    ```bash
    # a) start capture/apply if disabled
    sqlplus ... as sysdba @oracle-database/09-check-and-start-xstream.sql
-   # b) move queue ownership to a surviving instance (here: 1)
-   sqlplus ... as sysdba <<'SQL'
+   # b) move queue ownership to a surviving instance (here: 1); queue table name from 17-rac-xstream-placement.sql
+   cat > /tmp/move_queue.sql <<'SQL'
    BEGIN DBMS_AQADM.ALTER_QUEUE_TABLE(queue_table => '<QUEUE_OWNER>.<QUEUE_TABLE>', primary_instance => 1, secondary_instance => 0); END;
    /
+   exit
    SQL
+   sqlplus ... as sysdba @/tmp/move_queue.sql
    # c) restart the failed connector task
    curl -s -X POST "http://localhost:8083/connectors/<connector>/restart?includeTasks=true&onlyFailed=true"
    ```
