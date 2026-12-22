@@ -2,7 +2,7 @@
 
 End-to-end run of this lab on a real Oracle RAC, used to validate every use case and fix what didn't work. Environment-specific values (OCIDs, IPs, hostnames, tenancy and compartment names) are replaced with placeholders.
 
-**Outcome:** every component works on real RAC. 200K inserts reached Kafka about 13 s after the load started. All four failover scenarios finished with **0 gaps**. The unplanned instance abort needed **manual recovery**. The run found and fixed **10 defects** in the lab and **8 documentation gaps** (listed [below](#issues-found-and-fixed)).
+**Outcome:** the main path of every use case works on real RAC ([what wasn't tested](#not-tested-in-this-run)). 200K inserts reached Kafka about 13 s after the load started. All four failover scenarios finished with **0 gaps**. The unplanned instance abort needed **manual recovery**. The run found and fixed **10 defects** in the lab and **8 documentation gaps** (listed [below](#issues-found-and-fixed)).
 
 ---
 
@@ -103,6 +103,19 @@ Details: [RAC-FAILOVER-LAB.md › Reference results](RAC-FAILOVER-LAB.md#referen
 6. `srvctl stop instance` needs `-force` on OCI DB Systems.
 7. **Unplanned instance loss didn't fail XStream over automatically**; the recovery steps are now in the failover lab and runbook.
 8. Private-subnet deployment path (NAT gateway, Bastion, Cloud Shell) and the bastion/session-token timing quirks.
+
+## Not tested in this run
+
+| Area | What wasn't covered |
+|------|---------------------|
+| Fresh deploy from `main` | The VM ran a working copy patched during the run; the pushed files were validated individually (promtool, compose config, syntax) but not redeployed together from a clean clone |
+| Getting Started Console steps | The VCN already existed and the DB System was created separately; the VCN wizard and the public-subnet VM path weren't exercised |
+| Failover in JSON mode | All four scenarios ran in Avro mode; the Python consumer under failover and switching JSON ↔ Avro (one outbound server, different stored positions) weren't tested |
+| Marker-load reconnect | In scenario B the load's session was on the surviving instance, so the script's reconnect-after-session-loss path didn't run |
+| Non-monitoring start | `start-docker-cluster.sh` without the monitoring overlay |
+| Teardown | `10-teardown-xstream-outbound.sql`, `docker compose down`, terminating OCI resources |
+| Secondary scripts | `07`, `11`/`13` onboarding, `unlock-ordermgmt.sh`, `run-generate-cdc-throughput.sh`, `load-testing/` step tests, `increase-rf-to-3.sh` (tested on a local 3-broker cluster only), the `DEMO.md` walkthrough, the Kafka Overview dashboard |
+| Alerts not triggered | `CDCConnectorRecordErrors`, `CDCConnectorOffsetCommitFailing`, `CDCConsumerLagGrowing`, `CDCDownstreamConsumerStuck`, `OracleExporterDown`, `KafkaUnderReplicatedPartitions`, `XStreamCaptureLatencyHigh` (logic covered by `promtool` tests only where listed in `monitoring/prometheus/tests/`) |
 
 ## Screenshots
 

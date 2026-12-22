@@ -105,7 +105,7 @@ Each scenario uses its own `run_id`, so results don't mix.
    `-force` is required on OCI DB Systems because the PDB's managed service runs on the instance (`CRS-2974` without it).
    *Alternative:* OCI Console → DB System → Nodes → node ⋮ → **Reboot**. This tests the node failing as a whole.
 3. **What happened in the reference run** (and what to watch for):
-   - Sessions on the aborted instance are cut; the marker load reconnects through SCAN if it was connected there.
+   - Sessions on the aborted instance are cut; the marker load is designed to reconnect through SCAN if it was connected there (not exercised in the reference run: its session was on the surviving instance).
    - The queue *service* moved to the survivor, but **`OWNER_INSTANCE` stayed on the dead instance**, capture ran nowhere, outbound/apply `XOUT` became **DISABLED**, and the connector task went **FAILED** (`OCI-03113`). It stayed that way for 8+ minutes.
    - The alerts fired as designed: `RACInstanceDown`, `CDCConnectorTaskFailed`, `XStreamComponentDisabled`, `XStreamCaptureNotRunning`, `XStreamOutboundNotAttached`.
 4. **Recover** (the [runbook](../monitoring/docs/OPERATIONAL-MONITORING.md#alert-runbook) steps; about 1 minute once started):
