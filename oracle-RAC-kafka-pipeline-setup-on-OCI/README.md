@@ -274,7 +274,17 @@ Run the SQL scripts in [oracle-database/](oracle-database/) in this order: **01 
 
 ## Demo: End-to-End Flow
 
-### 1. Insert Data into Oracle
+### 1. Start watching the topic (new events only)
+
+```bash
+docker exec kafka2 kafka-console-consumer \
+  --bootstrap-server kafka1:29092,kafka2:29092,kafka3:29092 \
+  --topic racdb.ORDERMGMT.MTX_TRANSACTION_ITEMS
+```
+
+Leave it running. Without `--from-beginning` it shows only new changes, so existing snapshot rows don't hide your insert.
+
+### 2. Insert a row in Oracle (another terminal, as `ordermgmt`)
 
 ```sql
 INSERT INTO ORDERMGMT.MTX_TRANSACTION_ITEMS (
@@ -291,16 +301,7 @@ INSERT INTO ORDERMGMT.MTX_TRANSACTION_ITEMS (
 COMMIT;
 ```
 
-### 2. Consume from Kafka (after 10–30 seconds)
-
-```bash
-docker exec kafka2 kafka-console-consumer \
-  --bootstrap-server kafka1:29092,kafka2:29092,kafka3:29092 \
-  --topic racdb.ORDERMGMT.MTX_TRANSACTION_ITEMS \
-  --from-beginning --max-messages 5
-```
-
-Expected: Debezium JSON with `"op":"c"` (create/INSERT), `"after"` with row data.
+Within a few seconds the consumer prints a Debezium-style JSON event with `"op":"c"` and your row under `"after"`. An `UPDATE` gives `"op":"u"` (with `before` and `after`), a `DELETE` gives `"op":"d"` followed by a tombstone (`null`).
 
 ---
 

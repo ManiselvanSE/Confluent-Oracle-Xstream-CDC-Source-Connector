@@ -104,16 +104,28 @@ Details: [RAC-FAILOVER-LAB.md › Reference results](RAC-FAILOVER-LAB.md#referen
 7. **Unplanned instance loss didn't fail XStream over automatically**; the recovery steps are now in the failover lab and runbook.
 8. Private-subnet deployment path (NAT gateway, Bastion, Cloud Shell) and the bastion/session-token timing quirks.
 
+## Clean redeploy from `main` (same day, after all fixes)
+
+To prove the committed files work together, the stack was removed (containers and volumes), XStream was dropped and recreated with the repo's scripts, and the lab was redeployed from a **fresh clone of `main`** following the README Quick Start:
+
+| Step | Result |
+|------|--------|
+| `10-teardown-xstream-outbound.sql` → `06` → `08` | OK; Oracle placed the new queue on instance 2 with a new service name (`…Q$_XOUT_65…`), which the A2 lookup picked up |
+| B5–B9 (`.env` and connector config from templates, `start-docker-cluster-with-monitoring.sh`, `precreate-topics.sh`, `deploy-connector.sh`) | First try: all 8 containers healthy, snapshot completed, connector attached and RUNNING |
+| README demo INSERT | Arrived as `op=c`. The demo's old consumer command (`--from-beginning --max-messages 5`) showed only older snapshot rows on a non-empty table → **demo rewritten** to start the consumer first, new events only |
+| `start-oracle-exporter.sh`, `start-downstream.sh` | Both registered with Prometheus (reload 200); kafka1 **not** recreated; 9/9 targets up; all XStream/RAC metrics present; 0 alerts firing; PostgreSQL applied 232,020 rows |
+| Grafana as a Viewer | Both dashboards return 200 (fix confirmed on a fresh volume) |
+| Downstream Option B (Avro source + JDBC sink) | Both RUNNING; snapshot applied; insert → update → delete reflected in the typed table |
+
 ## Not tested in this run
 
 | Area | What wasn't covered |
 |------|---------------------|
-| Fresh deploy from `main` | The VM ran a working copy patched during the run; the pushed files were validated individually (promtool, compose config, syntax) but not redeployed together from a clean clone |
 | Getting Started Console steps | The VCN already existed and the DB System was created separately; the VCN wizard and the public-subnet VM path weren't exercised |
 | Failover in JSON mode | All four scenarios ran in Avro mode; the Python consumer under failover and switching JSON ↔ Avro (one outbound server, different stored positions) weren't tested |
 | Marker-load reconnect | In scenario B the load's session was on the surviving instance, so the script's reconnect-after-session-loss path didn't run |
 | Non-monitoring start | `start-docker-cluster.sh` without the monitoring overlay |
-| Teardown | `10-teardown-xstream-outbound.sql`, `docker compose down`, terminating OCI resources |
+| Teardown | Terminating OCI resources (`10-teardown-xstream-outbound.sql` and `docker compose down -v` were exercised in the clean redeploy) |
 | Secondary scripts (several now in `archive/`) | `07`, `11`/`13` onboarding, `unlock-ordermgmt.sh`, `run-generate-cdc-throughput.sh`, `load-testing/` step tests, `increase-rf-to-3.sh` (tested on a local 3-broker cluster only), the `DEMO.md` walkthrough, the Kafka Overview dashboard |
 | Alerts not triggered | `CDCConnectorRecordErrors`, `CDCConnectorOffsetCommitFailing`, `CDCConsumerLagGrowing`, `CDCDownstreamConsumerStuck`, `OracleExporterDown`, `KafkaUnderReplicatedPartitions`, `XStreamCaptureLatencyHigh` (logic covered by `promtool` tests only where listed in `monitoring/prometheus/tests/`) |
 
