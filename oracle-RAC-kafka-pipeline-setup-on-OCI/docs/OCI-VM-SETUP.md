@@ -49,13 +49,12 @@ oci network subnet create \
 
 ## 3. Security List (Ingress Rules)
 
+> Kafka (9092/9094/9095), Connect REST (8083) and Grafana (3000) are **not** opened: Kafka advertises `localhost` and these endpoints are unauthenticated. Reach them through an SSH tunnel. To serve remote consumers, see [ARCHITECTURE.md › Network Components](ARCHITECTURE.md#network-components).
+
 | Source | Port | Protocol | Purpose |
 |--------|------|----------|---------|
-| 0.0.0.0/0 or your IP | 22 | TCP | SSH |
+| Your admin IP or Bastion | 22 | TCP | SSH (avoid 0.0.0.0/0) |
 | Subnet CIDR | 1521 | TCP | Oracle (from VM) |
-| Subnet CIDR | 9092, 9094, 9095 | TCP | Kafka brokers |
-| Subnet CIDR | 8083 | TCP | Kafka Connect REST |
-| Subnet CIDR | 3000 | TCP | Grafana (optional) |
 
 ### CLI (add rule)
 
@@ -125,4 +124,4 @@ If the VM has no public IP, use **Bastion** or **Bastion Session**:
 | Subnet CIDR | 10.0.1.0/24 |
 | VM shape | VM.Standard.E4.Flex (4 OCPUs, 16 GB) |
 | OS | Oracle Linux 9 |
-| Ports | 22, 1521, 9092, 9094, 9095, 8083, 3000 |
+| Ports | 22 (admin/Bastion), 1521 (VM → DB). Kafka, Connect REST and Grafana stay local; use an SSH tunnel |

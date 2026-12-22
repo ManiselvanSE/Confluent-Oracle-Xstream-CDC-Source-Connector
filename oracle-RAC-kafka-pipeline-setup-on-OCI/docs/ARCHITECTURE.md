@@ -7,48 +7,69 @@
 ## Architecture Diagram
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────────────────────┐
-│  ORACLE CLOUD INFRASTRUCTURE (OCI)                                                           │
-│                                                                                              │
-│  ┌─────────────────────────────────────┐    ┌─────────────────────────────────────────────┐ │
-│  │  OCI DB System (Managed)             │    │  OCI Compute VM (Connector Host)            │ │
-│  │  ─────────────────────────────       │    │  ───────────────────────────────           │ │
-│  │  • Oracle RAC 19c/21c               │    │  • Oracle Linux 9 / RHEL 9                 │ │
-│  │  • XStream Out configured           │ LCR│  • Docker + Docker Compose                  │ │
-│  │  • Supplemental logging enabled      │───►│  • Kafka Connect (Oracle XStream CDC)      │ │
-│  │  • SCAN listener: racdb-scan...      │1521│  • 3-Broker Apache Kafka (KRaft)            │ │
-│  │  • ORDERMGMT schema                  │    │  • Schema Registry                          │ │
-│  └─────────────────────────────────────┘    │  • [Optional] Grafana, Prometheus           │ │
-│              │                               └─────────────────────────────────────────────┘ │
-│              │ sqlplus                                 │                                      │
-│              ▼                                         │ racdb.ORDERMGMT.* topics             │
-│  ┌─────────────────────────────────────┐              ▼                                      │
-│  │  Oracle host (SQL*Plus, load scripts)│    ┌─────────────────────────────────────────────┐ │
-│  │  • run-generate-heavy-cdc-load.sh   │    │  Kafka Topics                               │ │
-│  │  • unlock-ordermgmt.sh             │    │  • racdb.ORDERMGMT.<TABLE>                   │ │
-│  └─────────────────────────────────────┘    │  • Downstream consumers                      │ │
-│                                              └─────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ OCI Base Database Service: 2-node Oracle RAC (VM DB System, 19c/21c EE-EP)           │
+│                                                                                      │
+│  Instance 1 (XStream queue owner)          Instance 2                                │
+│  - redo thread 1                           - redo thread 2                           │
+│  - capture CONFLUENT_XOUT1: mines redo     - standby for XStream: takes over         │
+│    from ALL threads                          queue ownership on failover             │
+│  - outbound server XOUT                    - serves application sessions             │
+│  - queue service SYS$SYS.Q$_XOUT_n...                                                │
+│                                                                                      │
+│  SCAN listener racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521                          │
+│  (routes the XStream service to whichever instance owns the queue)                   │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+                              ^
+                              |  TCP 1521, opened BY the VM (OCI thick driver via Instant Client)
+                              |  LCRs stream back to the connector over this connection
+                              |
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ OCI Compute VM: Oracle Linux 9, Docker Compose, Oracle Instant Client                │
+│                                                                                      │
+│  Kafka Connect (1 worker, tasks.max=1) + Oracle XStream CDC Source connector         │
+│        | JsonConverter (schemas disabled)                                            │
+│        v                                                                             │
+│  Kafka KRaft: kafka1, kafka2, kafka3 (RF 3)  ->  racdb.ORDERMGMT.<TABLE> topics      │
+│  Schema Registry (deployed; used only if you switch to Avro / JSON Schema)           │
+│                                                                                      │
+│  Optional: cdc-consumer -> PostgreSQL            (downstream/)                       │
+│  Optional: JMX exporters, Kafka Exporter, Prometheus, Grafana  (monitoring/)         │
+│  Optional: Oracle exporter -> RAC CDB :1521, read-only c##cdc_monitor                │
+│  SQL*Plus (Instant Client): setup, load and failover scripts -> RAC :1521            │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 
-Data flow: Oracle DML → Redo Logs → XStream Out (LCR) → Kafka Connect → Kafka Topics (JSON)
+Admin workstation --SSH 22 (Bastion if the VM is private)--> Connector VM
+Grafana 3000, Prometheus 9090, Connect REST 8083: reach them through an SSH tunnel
+
+Data flow: DML on any RAC instance -> redo (per-instance thread) -> capture on the queue-owner
+instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON) -> consumers
 ```
+
+### How XStream runs on RAC
+
+| Concept | Detail |
+|---------|--------|
+| **Queue owner** | The XStream queue is owned by one instance at a time (`DBA_QUEUE_TABLES.OWNER_INSTANCE`). Capture `CONFLUENT_XOUT1` and outbound server `XOUT` run there. |
+| **All redo threads** | The single capture process mines redo from every RAC thread, so DML committed on any instance is captured. |
+| **Queue service** | Oracle runs `SYS$SYS.Q$_XOUT_*` only on the owner instance. The connector's `database.service.name` points to it, so SCAN always routes the connector to the right instance. |
+| **Failover** | When the owner instance fails, ownership moves to a surviving instance and capture and outbound restart there. The connector reconnects through SCAN and resumes from its stored offset (at-least-once delivery). Check placement with [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql); prove it with [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md). |
 
 ### Editable Diagram Description (Lucidchart / Draw.io)
 
-Use this structure when recreating in Lucidchart or Draw.io:
-
 | Component | Type | Location | Notes |
 |-----------|------|----------|-------|
-| **Oracle RAC** | OCI DB System | VCN, private subnet | Managed; XStream Out configured |
-| **Connector VM** | OCI Compute | VCN, same or peered subnet | Docker host |
-| **VCN** | Virtual Cloud Network | OCI | Single VCN or multiple with peering |
-| **Subnet (private)** | Subnet | VCN | DB + VM in same VCN for low latency |
-| **Security List** | Ingress/Egress | Subnet | Ports: 22 (SSH), 1521 (Oracle), 9092 (Kafka) |
-| **Kafka** | Container | Connector VM | 3 brokers, KRaft |
-| **Kafka Connect** | Container | Connector VM | Oracle XStream CDC Source connector |
-| **Schema Registry** | Container | Connector VM | Optional |
-| **Grafana / Prometheus** | Container | Connector VM | Optional monitoring |
-| **Target consumers** | External / same VM | — | Consume from `racdb.*` topics |
+| **Oracle RAC** | OCI Base Database Service, VM DB System, 2 nodes | VCN, DB subnet | RAC on Base Database Service requires Enterprise Edition Extreme Performance. Exadata Database Service also works. |
+| **RAC instance 1 / 2** | Database instances | DB nodes | One owns the XStream queue (capture + outbound); the other takes over on failover |
+| **SCAN listener** | Oracle Grid Infrastructure | DB subnet | Entry point on 1521; routes the XStream queue service to the owner instance |
+| **Connector VM** | OCI Compute (Oracle Linux 9) | VCN, VM subnet | Docker host; Oracle Instant Client mounted into Connect (OCI thick driver) |
+| **Kafka Connect** | Container | Connector VM | Oracle XStream CDC Source connector; **single worker** (not HA in this lab) |
+| **Kafka** | 3 containers, KRaft | Connector VM | RF 3; topics `racdb.ORDERMGMT.<TABLE>` |
+| **Schema Registry** | Container | Connector VM | Deployed but unused with the default JSON converter |
+| **cdc-consumer + PostgreSQL** | Containers (optional) | Connector VM | Idempotent downstream example ([downstream/](../downstream/README.md)) |
+| **Prometheus, Grafana, JMX / Kafka exporters** | Containers (optional) | Connector VM | [monitoring/](../monitoring/README.md) |
+| **Oracle exporter** | Container (optional) | Connector VM | Read-only `c##cdc_monitor` connection to the RAC CDB on 1521 |
+| **Admin workstation / Bastion** | — | Outside or public subnet | SSH to the VM; UIs via SSH tunnel |
 
 ---
 
@@ -58,37 +79,45 @@ Use this structure when recreating in Lucidchart or Draw.io:
 |------|-------|
 | **Cloud provider** | Oracle Cloud Infrastructure (OCI) |
 | **Region** | e.g. `ap-mumbai-1`, `us-phoenix-1` (set per deployment) |
-| **Connector VM shape** | VM.Standard.E4.Flex (4 OCPUs, 16 GB) or VM.Standard2.4 |
+| **Connector VM shape** | VM.Standard.E4.Flex (4 OCPUs, 16 GB) or larger. The monitoring stack gives Connect a 4 GB heap (6 GB limit). |
 | **VM OS** | Oracle Linux 9 (recommended) or RHEL 9 |
-| **Oracle RAC** | OCI DB System (Exadata or Standard), 19c or 21c |
-| **Networking** | VCN with private subnet; security lists for 22, 1521, 9092 |
-| **Kafka** | Apache Kafka 3.x (Confluent Platform 7.9) |
+| **Oracle RAC** | OCI Base Database Service VM DB System, 2-node RAC, 19c or 21c, Enterprise Edition Extreme Performance (reference: VM.Standard.E5.Flex) |
+| **Kafka** | Apache Kafka 3.9 (Confluent Platform 7.9) in Docker, KRaft, 3 brokers |
+| **Connector** | Confluent Oracle XStream CDC Source connector, 1 task, JSON output |
 
 ---
 
 ## Network Components
 
 ```
-VCN (10.0.0.0/16)
-├── Private Subnet (10.0.1.0/24)
-│   ├── Oracle RAC nodes (SCAN: racdb-scan.<vcn>.oraclevcn.com)
-│   └── Connector VM (private IP)
-│
-Security List (Ingress)
-├── 22/tcp   – SSH
-├── 1521/tcp – Oracle (from Connector VM subnet)
-├── 9092/tcp – Kafka (from same subnet or consumer subnets)
-├── 8083/tcp – Kafka Connect REST
-└── 3000/tcp – Grafana (optional)
+VCN (e.g. 10.0.0.0/16)
+├── DB subnet                 Oracle RAC nodes + SCAN (racdb-scan.<subnet>.<vcn>.oraclevcn.com)
+├── VM subnet (or same)       Connector VM
+└── Public subnet (optional)  Bastion
+
+Required ingress
+├── DB subnet   1521/tcp  from the VM subnet  (connector, SQL*Plus, Oracle exporter)
+└── VM          22/tcp    from your admin IP or Bastion only
+
+Not opened by default (bound or advertised for local use only)
+├── 9092/9094/9095  Kafka (advertised as localhost; PLAINTEXT)
+├── 8083            Kafka Connect REST (no authentication)
+├── 3000 / 9090     Grafana / Prometheus
+└── 5432 / 9161     PostgreSQL / Oracle exporter (bound to 127.0.0.1)
 ```
+
+**Access the UIs** through an SSH tunnel, for example `ssh -i key.pem -L 3000:localhost:3000 -L 8083:localhost:8083 opc@<vm-ip>`.
+
+**Serving consumers on other hosts:** set `PLAINTEXT_HOST` in `KAFKA_ADVERTISED_LISTENERS` (in `docker/docker-compose.yml`) to the VM's private IP or DNS name for each broker. Then open 9092/9094/9095 only to the consumer subnets, and add TLS and SASL before carrying anything beyond lab data.
 
 ---
 
 ## Prerequisites Checklist
 
 - [ ] OCI tenancy with compute and database access
-- [ ] Oracle RAC 19c/21c on OCI DB System, ARCHIVELOG enabled
-- [ ] XStream enabled in RAC (`enable_goldengate_replication=TRUE`)
-- [ ] Connector VM with Docker, Oracle Instant Client
-- [ ] Network path: Connector VM → RAC SCAN (1521)
-- [ ] Confluent Oracle XStream CDC connector (license / trial)
+- [ ] Oracle RAC 19c/21c on OCI Base Database Service (EE Extreme Performance), ARCHIVELOG enabled
+- [ ] XStream enabled (`enable_goldengate_replication=TRUE`)
+- [ ] **Oracle GoldenGate license** for XStream use (Oracle licenses XStream through GoldenGate; confirm with your Oracle account team)
+- [ ] Confluent Oracle XStream CDC connector license (30-day trial for POCs)
+- [ ] Connector VM with Docker and Oracle Instant Client (Basic + SQL*Plus)
+- [ ] Network path: Connector VM → RAC SCAN on 1521

@@ -70,31 +70,53 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 ## Architecture Overview
 
 ```
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│  OCI                                                                              │
-│                                                                                   │
-│  ┌──────────────────────────┐         ┌────────────────────────────────────────┐  │
-│  │  Oracle RAC              │         │  Connector VM (Docker)                  │  │
-│  │  SCAN: racdb-scan...      │  LCR   │                                         │  │
-│  │                           │ ─────► │  • 3-Broker Kafka (KRaft)               │  │
-│  │  • XStream Out outbound   │  1521  │  • Kafka Connect + Oracle XStream CDC   │  │
-│  │  • Supplemental logging  │         │  • Schema Registry                      │  │
-│  │  • ORDERMGMT schema       │         │  • Grafana, Prometheus,                │  │
-│  │  • CDC load scripts       │         │    Kafka Exporter                       │  │
-│  └──────────────────────────┘         └────────────────────────────────────────┘  │
-│           │                                          │                             │
-│           │ sqlplus (load scripts)                   │ racdb.ORDERMGMT.* topics     │
-│           ▼                                          ▼                             │
-│  ┌──────────────────────────┐         ┌────────────────────────────────────────┐  │
-│  │  Oracle host              │         │  Kafka topics (CDC events)              │  │
-│  │  Load scripts, unlock     │         │  Consumers (e.g. PostgreSQL example)    │  │
-│  └──────────────────────────┘         └────────────────────────────────────────┘  │
-└──────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ OCI Base Database Service: 2-node Oracle RAC (VM DB System, 19c/21c EE-EP)           │
+│                                                                                      │
+│  Instance 1 (XStream queue owner)          Instance 2                                │
+│  - redo thread 1                           - redo thread 2                           │
+│  - capture CONFLUENT_XOUT1: mines redo     - standby for XStream: takes over         │
+│    from ALL threads                          queue ownership on failover             │
+│  - outbound server XOUT                    - serves application sessions             │
+│  - queue service SYS$SYS.Q$_XOUT_n...                                                │
+│                                                                                      │
+│  SCAN listener racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521                          │
+│  (routes the XStream service to whichever instance owns the queue)                   │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+                              ^
+                              |  TCP 1521, opened BY the VM (OCI thick driver via Instant Client)
+                              |  LCRs stream back to the connector over this connection
+                              |
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ OCI Compute VM: Oracle Linux 9, Docker Compose, Oracle Instant Client                │
+│                                                                                      │
+│  Kafka Connect (1 worker, tasks.max=1) + Oracle XStream CDC Source connector         │
+│        | JsonConverter (schemas disabled)                                            │
+│        v                                                                             │
+│  Kafka KRaft: kafka1, kafka2, kafka3 (RF 3)  ->  racdb.ORDERMGMT.<TABLE> topics      │
+│  Schema Registry (deployed; used only if you switch to Avro / JSON Schema)           │
+│                                                                                      │
+│  Optional: cdc-consumer -> PostgreSQL            (downstream/)                       │
+│  Optional: JMX exporters, Kafka Exporter, Prometheus, Grafana  (monitoring/)         │
+│  Optional: Oracle exporter -> RAC CDB :1521, read-only c##cdc_monitor                │
+│  SQL*Plus (Instant Client): setup, load and failover scripts -> RAC :1521            │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 
-Data flow: Oracle DML → Redo → XStream Out (LCR) → Connector → Kafka Topics (JSON)
+Admin workstation --SSH 22 (Bastion if the VM is private)--> Connector VM
+Grafana 3000, Prometheus 9090, Connect REST 8083: reach them through an SSH tunnel
+
+Data flow: DML on any RAC instance -> redo (per-instance thread) -> capture on the queue-owner
+instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON) -> consumers
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a Lucidchart-style diagram description and network components.
+**Key points**
+
+- **RAC-aware capture:** one capture process on the queue-owner instance mines redo from *every* RAC thread. If that instance fails, queue ownership, capture, the outbound server and the `SYS$SYS.Q$_XOUT_*` service move to a surviving instance. The connector reconnects through SCAN. See the [RAC failover lab](docs/RAC-FAILOVER-LAB.md).
+- **Connection direction:** the connector VM opens the connection to SCAN on 1521. Oracle never connects out to the VM.
+- **High availability:** source (RAC) and transport (3 brokers, RF 3) are highly available. Kafka Connect is a **single worker** in this lab; run 2+ workers in production.
+- **Network exposure:** Kafka advertises `localhost:9092` and every endpoint is unauthenticated PLAINTEXT, so only processes on the VM can use Kafka. Before serving consumers on other hosts, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#network-components).
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules and a diagram description you can redraw in Lucidchart or Draw.io.
 
 ---
 
