@@ -6,7 +6,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 
 **New here?** Start with the [Project Guide](PROJECT_GUIDE.md) for a task-oriented documentation map and end-to-end data flow. For deployment, continue with the quick start and detailed guides below.
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE)
 
 ---
 
@@ -127,7 +127,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 | **Cloud provider** | Oracle Cloud Infrastructure (OCI) |
 | **Oracle RAC** | OCI DB System (Managed); 19c or 21c |
 | **Connector VM** | OCI Compute; Oracle Linux 9; VM.Standard.E4.Flex (4 OCPUs, 16 GB) |
-| **Kafka** | Apache Kafka 3.x (Confluent Platform 7.9) on Docker |
+| **Kafka** | Apache Kafka 3.9 (Confluent Platform 7.9) on Docker |
 
 **Provisioning guides:**
 - [Oracle RAC on OCI](https://docs.oracle.com/en/cloud/paas/db-shared/create-dbcs.html) – Create DB System
@@ -431,9 +431,9 @@ docker exec kafka2 kafka-topics --bootstrap-server kafka1:29092,kafka2:29092,kaf
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE).
+This project is licensed under the [MIT License](../LICENSE) of the parent repository.
 
-**Note:** The Apache 2.0 license covers the scripts and docs in this repository only. The Oracle XStream CDC connector is a Confluent Premium connector under a separate Confluent license (a 30-day trial is available for POCs). Oracle Database, XStream and Instant Client are subject to Oracle licensing.
+**Note:** The MIT license covers the scripts and docs in this project only. The Oracle XStream CDC connector is a Confluent Premium connector under a separate Confluent license (a 30-day trial is available for POCs). Oracle Database, XStream and Instant Client are subject to Oracle licensing.
 
 **Lab disclaimer:** This is a reference lab, not a production-hardened deployment. Before any production use, review security (TLS, secrets management, network exposure), sizing and HA.
 
