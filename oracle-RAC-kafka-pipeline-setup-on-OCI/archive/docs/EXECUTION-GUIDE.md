@@ -1,6 +1,8 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # Oracle CDC XStream Connector Setup in OCI RAC - Execution Guide
 
-> **Legacy reference.** This guide documents an earlier standalone setup (Confluent Platform installed directly on the VM) and refers to `admin-commands/*.sh` helper scripts that are **not included** in this repository. For a working deployment, follow the Docker-based [Quick Start](../README.md#quick-start) and [IMPLEMENTATION-GUIDE.md](IMPLEMENTATION-GUIDE.md). The Oracle-side SQL steps, connector configuration notes and troubleshooting here are still valid.
+> **Legacy reference.** This guide documents an earlier standalone setup (Confluent Platform installed directly on the VM) and refers to `admin-commands/*.sh` helper scripts that are **not included** in this repository. For a working deployment, follow the Docker-based [Quick Start](../../README.md#quick-start) and [IMPLEMENTATION-GUIDE.md](IMPLEMENTATION-GUIDE.md). The Oracle-side SQL steps, connector configuration notes and troubleshooting here are still valid.
 
 
 This document records **all commands and expected outputs** in execution order. Use it as a reference for anyone setting up or troubleshooting the setup.
@@ -380,7 +382,7 @@ oracle-xstream-rac.json    100%  ...
 
 ## 2.2 Install Docker on the VM
 
-> The earlier standalone `setup-vm.sh` (Confluent Platform installed directly on the VM) is no longer part of this repo. The supported path is Docker; see [docker/README.md](../docker/README.md). The steps below are kept for reference.
+> The earlier standalone `setup-vm.sh` (Confluent Platform installed directly on the VM) is no longer part of this repo. The supported path is Docker; see [docker/README.md](../../docker/README.md). The steps below are kept for reference.
 
 ```bash
 ssh -i /path/to/your-ssh-key.pem opc@<vm-public-ip>

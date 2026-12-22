@@ -6,7 +6,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 
 **Want to spin up the lab yourself?** Follow **[Getting Started](docs/GETTING-STARTED.md)**: prerequisites, components, and step-by-step setup from an empty OCI compartment to a working pipeline, then what to explore and how to tear it down.
 
-**New here?** The [Project Guide](PROJECT_GUIDE.md) maps all the documentation. The [Quick Start](#quick-start) below is the condensed version for people who already have RAC and a VM.
+**Already have RAC and a VM?** Use the condensed [Quick Start](#quick-start). Older and superseded material lives in [archive/](archive/README.md) and isn't needed for the workshop.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE)
 
@@ -18,7 +18,6 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 - [Use Cases Covered](#use-cases-covered)
 - [Who This Is For](#who-this-is-for)
 - [Architecture Overview](#architecture-overview)
-- [Project Guide](PROJECT_GUIDE.md)
 - [Environment Overview](#environment-overview)
 - [Quick Start](#quick-start)
 - [Project Structure](#project-structure)
@@ -28,6 +27,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 - [RAC Failover Lab](#rac-failover-lab)
 - [Downstream Example (PostgreSQL)](#downstream-example-postgresql)
 - [Screenshots](#screenshots)
+- [Archive](archive/README.md)
 - [Troubleshooting](#troubleshooting)
 - [Prerequisites](#prerequisites)
 - [License](#license)
@@ -42,8 +42,8 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 |---|----------|-------------|-------------|---------|
 | 1 | **Prepare Oracle RAC for CDC** | Enable ARCHIVELOG, XStream and supplemental logging; create XStream users and the outbound server | [`oracle-database/01–06`](oracle-database/README.md) | A RAC database ready to stream changes, with least-privilege users |
 | 2 | **Stream changes into Kafka** | Run a 3-broker KRaft cluster and Kafka Connect with the Oracle XStream CDC connector on an OCI VM | [`docker/`](docker/README.md), [`xstream-connector/`](xstream-connector/README.md) | Initial snapshot, then live insert/update/delete events in `racdb.ORDERMGMT.*` topics |
-| 3 | **Live end-to-end demo** | Insert a row in Oracle and watch it arrive as a Debezium-style event in Kafka | [docs/DEMO.md](docs/DEMO.md) | A 10-minute customer demo script |
-| 4 | **Onboard new tables** | Add a table to the capture/outbound rules and to the connector without rebuilding | `11-add-table-to-cdc.sql`, [`13-onboard-mtx-transaction-items.md`](oracle-database/13-onboard-mtx-transaction-items.md) | Repeatable runbook for extending CDC scope |
+| 3 | **Live end-to-end demo** | Insert, update and delete a row in Oracle and watch the events arrive in Kafka | [Getting Started › Phase 6](docs/GETTING-STARTED.md#phase-6-verify-end-to-end), [Demo section](#demo-end-to-end-flow) | A 10-minute customer demo |
+| 4 | **Onboard new tables** | Add a table to the capture/outbound rules and to the connector without rebuilding | [`11-add-table-to-cdc.sql`](oracle-database/11-add-table-to-cdc.sql) | Repeatable runbook for extending CDC scope |
 | 5 | **RAC high availability (failover)** | Relocate or abort the instance running XStream under load; restart a broker or Connect | [docs/RAC-FAILOVER-LAB.md](docs/RAC-FAILOVER-LAB.md), `17`/`18` SQL, `verify-cdc-sequence.sh` | Evidence that **no committed change is lost** (zero gaps), and how much duplication and downtime to expect |
 | 6 | **Deliver CDC to a target system** | Apply CDC events to PostgreSQL, either with a **JDBC sink connector** (typed tables, Avro + Schema Registry) or a readable Python consumer (current state + change log) | [downstream/](downstream/README.md) | Idempotent upserts and deletes that absorb duplicates after failovers |
 | 7 | **Observe the pipeline** | Run Prometheus, Grafana and JMX exporters with ready-made dashboards and alerts | [monitoring/](monitoring/README.md) | Connector and Kafka throughput, lag and health at a glance |
@@ -53,7 +53,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 | 11 | **RAC failover detection** | Detect instance loss and XStream queue ownership moves; see capture move and the connector reconnect on the dashboard (failover annotations) | [monitoring/docs/OPERATIONAL-MONITORING.md](monitoring/docs/OPERATIONAL-MONITORING.md#o4-rac-failover-detection), `17`/`19` SQL, Oracle exporter | Failovers are noticed, timed and confirmed recovered, not discovered later |
 | 12 | **Connector failure and silent-stall detection** | Alert on failed tasks, record errors, offset-commit failures, and "Oracle captures but the connector writes nothing" | [monitoring/docs/OPERATIONAL-MONITORING.md](monitoring/docs/OPERATIONAL-MONITORING.md#o5-connector-failure-and-stall-detection) | Catches the stuck-but-RUNNING case that status checks miss |
 | 13 | **Alerting with runbooks** | 17 Prometheus alerts with severity, layer (DBA / platform / app routing) and a runbook entry each; unit-tested with `promtool` | [`cdc-pipeline-alerts.yml`](monitoring/prometheus/alerts/cdc-pipeline-alerts.yml), [runbook](monitoring/docs/OPERATIONAL-MONITORING.md#alert-runbook) | An on-call playbook ready to plug into Alertmanager, Slack, PagerDuty or OCI Notifications |
-| 14 | **Measure and tune throughput** | Generate heavy Oracle load and Kafka step tests; apply connector, producer and JVM tuning | [load-testing/](load-testing/README.md), [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) | Bottleneck analysis; >10K records/sec reached in this lab environment |
+| 14 | **Measure and tune throughput** | Generate heavy Oracle load and watch every hop; apply connector, producer and JVM tuning | [`run-generate-heavy-cdc-load.sh`](oracle-database/run-generate-heavy-cdc-load.sh), [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md), [reference results](docs/REFERENCE-DEPLOYMENT.md#throughput) | 200K inserts in Kafka ~13 s after load start on the reference RAC |
 | 15 | **Troubleshoot real failures** | Diagnose ORA-12514, ORA-28000, missing grants, OCI driver and Connect issues | [troubleshooting/TROUBLESHOOTING.md](troubleshooting/TROUBLESHOOTING.md) | Field-tested fixes for the errors teams hit most in POCs |
 
 > **Validation status:** the main path of every use case was run on a real 2-node Oracle RAC 19c on OCI (Dec 2026); see [docs/REFERENCE-DEPLOYMENT.md](docs/REFERENCE-DEPLOYMENT.md), which also lists [what wasn't tested](docs/REFERENCE-DEPLOYMENT.md#not-tested-in-this-run). Highlights: 200K inserts reached Kafka about 13 s after the load started; all four failover scenarios had **0 gaps**; the unplanned instance abort needed **manual recovery steps** (documented in the [failover lab](docs/RAC-FAILOVER-LAB.md#scenario-b-unplanned-failure-abort-the-owning-instance)). The run found and fixed 10 defects and 8 documentation gaps in the lab itself.
@@ -134,8 +134,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 
 **Provisioning guides:**
 - [Oracle RAC on OCI](https://docs.oracle.com/en/cloud/paas/db-shared/create-dbcs.html) – Create DB System
-- [docs/OCI-VM-SETUP.md](docs/OCI-VM-SETUP.md) – VCN, subnet, compute VM, security rules
-- [docs/OCI-DB-SYSTEM-SETUP.md](docs/OCI-DB-SYSTEM-SETUP.md) – DB System configuration reference (screenshots with sensitive data masked)
+- [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) – network (public or private subnet), RAC DB System, connector VM, step by step
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) – components and network rules
 
 ---
 
@@ -169,16 +169,12 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 - [docs/REFERENCE-DEPLOYMENT.md](docs/REFERENCE-DEPLOYMENT.md) – **Reference deployment on real RAC**: OCI steps, results, throughput, failover outcomes, issues fixed
 - [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) – **Spin up the lab from scratch** (prerequisites, components, phase-by-phase setup, explore, tear down)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) – Architecture diagram, network components
-- [docs/OCI-VM-SETUP.md](docs/OCI-VM-SETUP.md) – VCN, subnet, VM, security rules
-- [docs/IMPLEMENTATION-GUIDE.md](docs/IMPLEMENTATION-GUIDE.md) – **Complete end-to-end implementation guide**
-- [docs/EXECUTION-GUIDE.md](docs/EXECUTION-GUIDE.md) – Legacy standalone-install reference (Oracle SQL steps still valid)
-- [docs/VALIDATION.md](docs/VALIDATION.md) – RAC status check, validation steps
-- [docs/DEMO.md](docs/DEMO.md) – Step-by-step live demo script
 - [monitoring/README.md](monitoring/README.md) – **Monitoring setup** (Grafana, Prometheus, JMX exporters)
-- [load-testing/README.md](load-testing/README.md) – **Load testing** (end-to-end CDC load and Kafka capacity step tests)
 - [docs/RAC-FAILOVER-LAB.md](docs/RAC-FAILOVER-LAB.md) – **RAC failover lab**: abort or relocate the XStream instance under load and prove zero data loss
 - [downstream/README.md](downstream/README.md) – **Downstream to PostgreSQL**: JDBC sink connector (typed tables) or a Python consumer (insert/update/delete, idempotent)
-- [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) – **Ultra high-throughput tuning** (connector, JVM, GC, serialization) — validated **>10K records/sec** on a 500K-row load in this lab environment (see doc for setup; results vary by environment)
+- [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) – **Throughput tuning** (connector, JVM, GC, serialization)
+- [troubleshooting/TROUBLESHOOTING.md](troubleshooting/TROUBLESHOOTING.md) – common errors and fixes
+- [archive/](archive/README.md) – superseded guides and untested extras, kept for reference only
 
 ### Demo Flow (5 steps)
 
@@ -195,82 +191,40 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 ```
 oracle-RAC-kafka-pipeline-setup-on-OCI/
 ├── README.md
-├── docker/                         # 3-broker Kafka cluster (primary)
-│   ├── docker-compose.yml
-│   ├── docker-compose.monitoring.yml
-│   ├── docker-compose.downstream.yml
-│   ├── Dockerfile.connect
+├── docs/
+│   ├── GETTING-STARTED.md          # Spin up the lab from scratch (start here)
+│   ├── ARCHITECTURE.md             # Components, RAC/XStream placement, network rules
+│   ├── RAC-FAILOVER-LAB.md         # Failover scenarios A–D with reference results
+│   ├── REFERENCE-DEPLOYMENT.md     # Real-RAC run: OCI steps, results, issues fixed
+│   └── PERFORMANCE-OPTIMIZATION.md # Throughput tuning
+├── oracle-database/                # SQL scripts (01→06 incl. 04b and 12; see README)
+│   ├── 01…06, 04b, 12              # Schema, XStream, users, grants, outbound server
+│   ├── 08, 09, 10, 11              # Verify, check/start, teardown, add a table
+│   ├── 16 + run-generate-heavy-cdc-load.sh   # Load generator
+│   ├── 17 + 18 + run-failover-marker-load.sh # RAC placement + failover lab load
+│   ├── 19-create-monitoring-user.sql         # Read-only user for the Oracle exporter
+│   ├── tnsnames.ora.example
+│   └── unlock-ordermgmt.sh
+├── docker/                         # 3-broker Kafka (KRaft), Connect, Schema Registry
+│   ├── docker-compose.yml (+ .monitoring / .downstream / .oracle-exporter overlays)
+│   ├── Dockerfile.connect          # XStream CDC source + Debezium JDBC sink
 │   ├── .env.example
-│   ├── xstream-connector-docker.json.example
-│   └── scripts/
-│       ├── start-docker-cluster.sh
-│       ├── stop-docker-cluster.sh
-│       ├── precreate-topics.sh
-│       ├── deploy-connector.sh
-│       ├── complete-migration-on-vm.sh
-│       ├── increase-rf-to-3.sh     # Raise existing CDC + Connect internal topics to RF 3
-│       ├── verify-cdc-sequence.sh  # RAC failover lab: gap/duplicate check
-│       ├── start-downstream.sh     # Optional PostgreSQL + Python consumer
-│       ├── deploy-jdbc-sink.sh     # Optional PostgreSQL JDBC sink connector
-│       └── install-docker.sh
-├── oracle-database/                # SQL scripts (run 01→14 in order)
-│   ├── 01-14*.sql                  # Schema, XStream, outbound, verification
-│   ├── tnsnames.ora.example        # TNS template (copy to tnsnames.ora)
-│   ├── 15-generate-cdc-throughput.sql
-│   ├── 16-generate-heavy-cdc-load.sql
-│   ├── run-generate-cdc-throughput.sh
-│   ├── run-generate-heavy-cdc-load.sh
-│   ├── 17-rac-xstream-placement.sql   # RAC: where XStream runs
-│   ├── 18-failover-marker-load.sql    # RAC failover lab load
-│   ├── run-failover-marker-load.sh
-│   └── unlock-ordermgmt.sh         # Unlock ordermgmt (requires SYSDBA_PWD, NEW_ORDMGMT_PWD)
-├── xstream-connector/              # Connector config
-│   ├── README.md
-│   ├── oracle-xstream-rac-docker.json.example   # copy to oracle-xstream-rac-docker.json (git-ignored)
-│   ├── oracle-xstream-rac-docker-avro.json.example  # Avro mode (for the JDBC sink)
-│   └── oracle-xstream-rac-connector.properties.example
-├── monitoring/                     # Monitoring stack (optional)
-│   ├── README.md
-│   ├── jmx/                        # JMX Exporter configs (incl. connector task state, errors)
-│   ├── oracle-exporter/            # XStream/RAC custom metrics for Oracle's exporter
-│   ├── prometheus/                 # Prometheus config, alerts, recording rules, alert unit tests
-│   ├── grafana/                    # Dashboards (Kafka Overview, CDC Operations) + provisioning
-│   ├── docs/                       # GRAFANA-DASHBOARD-README, CDC-THROUGHPUT-METRICS
-│   └── scripts/
-├── downstream/                     # Optional: CDC consumer -> PostgreSQL (idempotent apply)
-│   ├── README.md
-│   ├── consumer/                   # cdc_to_postgres.py + Dockerfile (JSON mode)
-│   ├── jdbc-sink/                  # PostgreSQL JDBC sink connector config (Avro mode)
-│   └── sql/explore.sql
-├── load-testing/                   # Kafka throughput load testing
-│   ├── README.md
-│   └── scripts/
-├── troubleshooting/
-│   └── TROUBLESHOOTING.md
-├── screenshots/
-│   ├── README.md
-│   ├── grafana-cdc-overview.png
-│   ├── oci-db-system-info.png         # OCI DB System (redacted)
-│   └── oci-db-system-nodes.png       # OCI RAC nodes (redacted)
-└── docs/
-    ├── GETTING-STARTED.md         # Spin up the lab from scratch
-    ├── REFERENCE-DEPLOYMENT.md    # Real-RAC run: OCI steps, results, issues fixed
-    ├── ARCHITECTURE.md            # Diagram, Environment Overview, network
-    ├── OCI-VM-SETUP.md            # VCN, subnet, VM, security rules
-    ├── OCI-DB-SYSTEM-SETUP.md     # DB System config reference (masked screenshots)
-    ├── VALIDATION.md              # RAC status check
-    ├── IMPLEMENTATION-GUIDE.md
-    ├── EXECUTION-GUIDE.md
-    ├── DEMO.md
-    ├── PERFORMANCE-OPTIMIZATION.md
-    └── RAC-FAILOVER-LAB.md         # Instance failover / switchover exercises
+│   └── scripts/                    # install, start/stop, precreate topics, deploy connector/sink,
+│                                   # enable Prometheus targets, verify-cdc-sequence, increase-rf-to-3
+├── xstream-connector/              # Connector config templates (JSON mode and Avro mode)
+├── monitoring/                     # Prometheus, Grafana (Kafka Overview + CDC Operations), JMX,
+│                                   # Oracle exporter queries, alerts, recording rules, alert tests
+├── downstream/                     # PostgreSQL: Python consumer (JSON) or JDBC sink (Avro)
+├── troubleshooting/TROUBLESHOOTING.md
+├── screenshots/                    # Real dashboard captures from the reference deployment
+└── archive/                        # Superseded guides and untested extras (reference only)
 ```
 
 ---
 
 ## Validation
 
-Before configuring the connector, verify Oracle RAC is healthy. See [docs/VALIDATION.md](docs/VALIDATION.md) for details.
+Before configuring the connector, verify Oracle RAC is healthy: both instances open (`srvctl status database -db <db_unique_name>`, or the `gv$instance` check in [Getting Started › 3.4](docs/GETTING-STARTED.md#34-test-connectivity-to-rac-once-phase-2-is-done)) and XStream placement as expected ([`17-rac-xstream-placement.sql`](oracle-database/17-rac-xstream-placement.sql)).
 
 **RAC status (run as `grid` on RAC node):**
 ```bash
@@ -293,7 +247,7 @@ The Oracle RAC database runs on **OCI DB System** (managed). It must have XStrea
 
 **Version:** 19c or 21c Enterprise Edition. XStream requires `enable_goldengate_replication=TRUE`.
 
-Run the SQL scripts in [oracle-database/](oracle-database/) **in order** (01 → 14).
+Run the SQL scripts in [oracle-database/](oracle-database/) in this order: **01 → 02 → 03 → 04 → 04b → 05 → 12 → 06** (12 before 06 so the demo table is captured), then 08 to verify.
 
 ### Prerequisites
 
@@ -314,7 +268,8 @@ Run the SQL scripts in [oracle-database/](oracle-database/) **in order** (01 →
 | 04b | `04b-grant-ordermgmt-select.sql` | **Required:** SELECT on ORDERMGMT tables for the connector user (otherwise only some topics appear) |
 | 05 | `05-load-sample-data.sql` | Sample data |
 | 06 | `06-create-outbound-ordermgmt.sql` | XStream Out outbound server |
-| 07–14 | See [oracle-database/README.md](oracle-database/README.md) | Verification, teardown, onboarding |
+| 12 | `12-create-mtx-transaction-items.sql` | Demo/failover table (run before 06) |
+| 08–11, 16–19 | See [oracle-database/README.md](oracle-database/README.md) | Verify, start, teardown, add a table, load, RAC placement, failover load, monitoring user |
 
 ---
 

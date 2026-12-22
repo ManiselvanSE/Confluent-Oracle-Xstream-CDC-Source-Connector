@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # Oracle XStream CDC to Kafka – Complete Implementation Guide
 
 **Version:** 1.0  
@@ -391,7 +393,7 @@ curl -X POST http://localhost:8083/connectors/oracle-xstream-rac-connector/resta
 
 - **Kafka:** 3 brokers; cluster survives 1 broker failure
 - **Connect:** Single instance; restart container on failure
-- **Oracle:** RAC provides high availability. XStream capture and the outbound server move to a surviving instance with queue ownership. Test it with [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md)
+- **Oracle:** RAC provides high availability. XStream capture and the outbound server move to a surviving instance with queue ownership. Test it with [RAC-FAILOVER-LAB.md](../../docs/RAC-FAILOVER-LAB.md)
 
 ---
 

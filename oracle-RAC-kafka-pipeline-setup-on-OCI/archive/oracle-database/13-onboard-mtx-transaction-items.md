@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # Onboard MTX_TRANSACTION_ITEMS to CDC Pipeline
 
 After creating the table with `12-create-mtx-transaction-items.sql`, run these steps to add it to the CDC pipeline.

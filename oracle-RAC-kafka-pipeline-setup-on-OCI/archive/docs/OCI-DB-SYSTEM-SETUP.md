@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # OCI DB System Setup – Oracle Base Database
 
 Reference screenshots and configuration for the Oracle RAC DB System used with the XStream CDC pipeline. **Sensitive details (public IPs, OCIDs, compartment paths, connection strings) are masked below.**

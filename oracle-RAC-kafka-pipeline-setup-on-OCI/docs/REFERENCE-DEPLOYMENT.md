@@ -114,7 +114,7 @@ Details: [RAC-FAILOVER-LAB.md › Reference results](RAC-FAILOVER-LAB.md#referen
 | Marker-load reconnect | In scenario B the load's session was on the surviving instance, so the script's reconnect-after-session-loss path didn't run |
 | Non-monitoring start | `start-docker-cluster.sh` without the monitoring overlay |
 | Teardown | `10-teardown-xstream-outbound.sql`, `docker compose down`, terminating OCI resources |
-| Secondary scripts | `07`, `11`/`13` onboarding, `unlock-ordermgmt.sh`, `run-generate-cdc-throughput.sh`, `load-testing/` step tests, `increase-rf-to-3.sh` (tested on a local 3-broker cluster only), the `DEMO.md` walkthrough, the Kafka Overview dashboard |
+| Secondary scripts (several now in `archive/`) | `07`, `11`/`13` onboarding, `unlock-ordermgmt.sh`, `run-generate-cdc-throughput.sh`, `load-testing/` step tests, `increase-rf-to-3.sh` (tested on a local 3-broker cluster only), the `DEMO.md` walkthrough, the Kafka Overview dashboard |
 | Alerts not triggered | `CDCConnectorRecordErrors`, `CDCConnectorOffsetCommitFailing`, `CDCConsumerLagGrowing`, `CDCDownstreamConsumerStuck`, `OracleExporterDown`, `KafkaUnderReplicatedPartitions`, `XStreamCaptureLatencyHigh` (logic covered by `promtool` tests only where listed in `monitoring/prometheus/tests/`) |
 
 ## Screenshots

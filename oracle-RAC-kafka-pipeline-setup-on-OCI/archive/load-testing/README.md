@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # Load Testing Guide
 
 This repository supports two kinds of load test. They answer different questions:
@@ -27,7 +29,7 @@ Watch these in Grafana (**Oracle XStream CDC – Kafka Overview** dashboard):
 - **Oracle XStream CDC Throughput**: messages/sec arriving on `racdb.*` topics
 - **Consumer Group Lag**: if you attach a downstream consumer
 
-Measure end-to-end latency by comparing the commit time in Oracle with the time the Kafka record arrives. Find the bottleneck by comparing connector records/sec with Kafka messages-in/sec. See [docs/PERFORMANCE-OPTIMIZATION.md](../docs/PERFORMANCE-OPTIMIZATION.md) for connector, producer and JVM tuning.
+Measure end-to-end latency by comparing the commit time in Oracle with the time the Kafka record arrives. Find the bottleneck by comparing connector records/sec with Kafka messages-in/sec. See [docs/PERFORMANCE-OPTIMIZATION.md](../../docs/PERFORMANCE-OPTIMIZATION.md) for connector, producer and JVM tuning.
 
 ---
 

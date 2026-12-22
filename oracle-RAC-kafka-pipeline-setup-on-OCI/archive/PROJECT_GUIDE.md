@@ -1,25 +1,27 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](README.md) for what replaces it, or start at the main [README](../README.md).
+
 # Project Guide
 
 This repository is a hands-on reference implementation for streaming Oracle RAC change data into Kafka using Oracle XStream and Confluent Platform on Oracle Cloud Infrastructure (OCI).
 
 ## Start here
 
-- [Reference deployment](docs/REFERENCE-DEPLOYMENT.md): what a real run on 2-node RAC looked like, with results and fixes.
-- [Getting Started](docs/GETTING-STARTED.md): spin up the lab from scratch (prerequisites, components, step-by-step, tear down).
-- [Project README](README.md) — overview, architecture, prerequisites, quick start, demo, and troubleshooting.
-- [Architecture](docs/ARCHITECTURE.md) — components and network flow.
+- [Reference deployment](../docs/REFERENCE-DEPLOYMENT.md): what a real run on 2-node RAC looked like, with results and fixes.
+- [Getting Started](../docs/GETTING-STARTED.md): spin up the lab from scratch (prerequisites, components, step-by-step, tear down).
+- [Project README](../README.md) — overview, architecture, prerequisites, quick start, demo, and troubleshooting.
+- [Architecture](../docs/ARCHITECTURE.md) — components and network flow.
 - [Implementation guide](docs/IMPLEMENTATION-GUIDE.md) — end-to-end setup.
 - [Execution guide](docs/EXECUTION-GUIDE.md) — legacy standalone-install reference (Oracle SQL steps still valid).
 - [Validation](docs/VALIDATION.md) — verify Oracle RAC and connector health.
-- [Troubleshooting](troubleshooting/TROUBLESHOOTING.md) — common failures and diagnostic steps.
+- [Troubleshooting](../troubleshooting/TROUBLESHOOTING.md) — common failures and diagnostic steps.
 
 ## Optional deep dives
 
-- [RAC failover lab](docs/RAC-FAILOVER-LAB.md): prove zero data loss when the XStream instance fails
-- [Downstream example](downstream/README.md): idempotent CDC consumer into PostgreSQL
-- [Performance optimization](docs/PERFORMANCE-OPTIMIZATION.md)
+- [RAC failover lab](../docs/RAC-FAILOVER-LAB.md): prove zero data loss when the XStream instance fails
+- [Downstream example](../downstream/README.md): idempotent CDC consumer into PostgreSQL
+- [Performance optimization](../docs/PERFORMANCE-OPTIMIZATION.md)
 - [Load testing](load-testing/README.md)
-- [Monitoring](monitoring/README.md)
+- [Monitoring](../monitoring/README.md)
 - [Demo script](docs/DEMO.md)
 - [OCI VM setup](docs/OCI-VM-SETUP.md)
 - [OCI DB System setup](docs/OCI-DB-SYSTEM-SETUP.md)

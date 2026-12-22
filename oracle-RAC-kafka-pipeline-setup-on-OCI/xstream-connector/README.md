@@ -13,7 +13,7 @@ This project uses the **Docker 3-broker cluster** with Kafka Connect REST API de
    - `database.hostname` – RAC SCAN hostname
    - `database.service.name` – from `SELECT network_name FROM gv$SERVICES WHERE NAME LIKE '%XOUT%';` (escape `$` as `\\$`)
 
-2. Deploy: `./docker/scripts/complete-migration-on-vm.sh`
+2. Deploy: `./docker/scripts/deploy-connector.sh` (Avro mode: `./docker/scripts/deploy-connector.sh xstream-connector/oracle-xstream-rac-docker-avro.json`)
 
 ## Config Formats
 
@@ -21,7 +21,6 @@ This project uses the **Docker 3-broker cluster** with Kafka Connect REST API de
 |------|----------|
 | `oracle-xstream-rac-docker.json.example` | Docker / REST API deployment template (copy to `oracle-xstream-rac-docker.json`) |
 | `oracle-xstream-rac-docker-avro.json.example` | Avro mode (Schema Registry, topic prefix `racdb_avro`) for the PostgreSQL JDBC sink; see [downstream/README.md](../downstream/README.md#option-b-jdbc-sink-connector-avro-mode) |
-| `oracle-xstream-rac-connector.properties.example` | Standalone Connect (properties) |
 
 Both examples include throughput-optimized settings (see [docs/PERFORMANCE-OPTIMIZATION.md](../docs/PERFORMANCE-OPTIMIZATION.md)).
 

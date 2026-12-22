@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../../README.md) for what replaces it, or start at the main [README](../../../README.md).
+
 # Oracle XStream CDC – Grafana Dashboard Setup Guide
 
 A comprehensive guide for setting up and using the **"Oracle XStream CDC - Kafka Overview"** Grafana dashboard to monitor a Change Data Capture (CDC) pipeline from Oracle RAC to Apache Kafka.

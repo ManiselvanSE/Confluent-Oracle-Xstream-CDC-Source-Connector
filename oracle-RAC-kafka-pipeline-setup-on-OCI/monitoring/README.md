@@ -2,7 +2,7 @@
 
 This directory contains the monitoring stack for the Oracle XStream CDC POC.
 
-**Full dashboard documentation:** [monitoring/docs/GRAFANA-DASHBOARD-README.md](docs/GRAFANA-DASHBOARD-README.md) – Setup, panels, PromQL queries, and troubleshooting.
+**Operations view (throughput, latency, failover, alerts, runbook):** [docs/OPERATIONAL-MONITORING.md](docs/OPERATIONAL-MONITORING.md).
 
 --- **JMX exporters**, **Prometheus**, **Grafana**, and **Kafka Exporter**. It provides CPU, memory, throughput, latency, and consumer lag visibility with alerting.
 
@@ -232,7 +232,7 @@ To see **how much throughput the Oracle XStream CDC connector processes** from t
 - **Topic-level:** `sum(rate(kafka_server_brokertopicmetrics_messagesin_total{topic=~"racdb.*"}[5m]))` – messages/sec into CDC topics
 - **Connector-level:** `kafka_connect_source_task_metrics_source_record_write_rate{connector="oracle-xstream-rac-connector"}` – records/sec written by the connector
 
-Both require JMX exporters (use `docker-compose.monitoring.yml`). See [monitoring/docs/CDC-THROUGHPUT-METRICS.md](docs/CDC-THROUGHPUT-METRICS.md) for full details.
+Both require JMX exporters (use `docker-compose.monitoring.yml`). See [OPERATIONAL-MONITORING.md › Throughput per hop](docs/OPERATIONAL-MONITORING.md#o2-throughput-per-hop-and-bottleneck-finding) for the per-hop view.
 
 ---
 

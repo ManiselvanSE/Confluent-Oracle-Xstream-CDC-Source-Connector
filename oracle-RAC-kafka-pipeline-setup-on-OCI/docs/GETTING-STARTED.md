@@ -80,7 +80,7 @@ Check **Governance → Limits, Quotas and Usage** for enough capacity in your re
 | Web browser | OCI Console, Grafana (through an SSH tunnel) |
 | SSH client and an SSH key pair | Logging in to the VM (and DB nodes, if needed) |
 | `scp` | Copying the Oracle Instant Client zips to the VM, if you download them on your workstation |
-| *Optional:* OCI CLI | Scripting the infrastructure (CLI examples in [OCI-VM-SETUP.md](OCI-VM-SETUP.md)) |
+| *Optional:* OCI CLI | Scripting the infrastructure (CLI examples in [Phase 1 › private subnet option](#option-everything-in-one-private-subnet-tested-reference-layout)) |
 
 ### Skills that help
 
@@ -128,7 +128,7 @@ Write these down as you go; later phases need them.
 
 ## Phase 1: Network
 
-You need one VCN with a **private subnet for the database** and a **public subnet for the VM**. A private VM behind OCI Bastion also works; see [OCI-VM-SETUP.md](OCI-VM-SETUP.md#6-connect-via-bastion-if-private-subnet).
+You need one VCN with a **private subnet for the database** and a **public subnet for the VM**. A private VM behind OCI Bastion also works (and is what the reference deployment used); see the [private subnet option](#option-everything-in-one-private-subnet-tested-reference-layout) below.
 
 1. OCI Console → **Networking → Virtual cloud networks → Start VCN Wizard → Create VCN with Internet Connectivity**.
    - Name: `cdc-lab-vcn`, CIDR `10.0.0.0/16`. Accept the default public and private subnets.
@@ -374,13 +374,13 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 
 | Explore | Start here | What you'll see |
 |---------|------------|-----------------|
-| **Guided live demo** | [DEMO.md](DEMO.md) | A presenter-style walkthrough of the end-to-end flow |
+| **Guided live demo** | [Phase 6](#phase-6-verify-end-to-end) and the README's [demo section](../README.md#demo-end-to-end-flow) | Insert/update/delete in Oracle and watch the events arrive |
 | **Operational monitoring** | Restart with `./docker/scripts/start-docker-cluster-with-monitoring.sh`, then open Grafana through a tunnel: `ssh -i <key>.pem -L 3000:localhost:3000 opc@<vm-ip>` → http://localhost:3000 (user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `docker/.env`) | *Kafka Overview* and *Oracle XStream CDC - Operations* dashboards: health, per-hop throughput, latency, alerts. Guide: [OPERATIONAL-MONITORING.md](../monitoring/docs/OPERATIONAL-MONITORING.md) |
 | **Oracle-side metrics and failover detection** | Create the monitoring user ([`19-create-monitoring-user.sql`](../oracle-database/19-create-monitoring-user.sql)), set `ORACLE_MONITOR_*` in `docker/.env`, run `./docker/scripts/start-oracle-exporter.sh` | Which instance runs XStream, capture and outbound state, capture latency |
 | **RAC failover** | [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md) | Abort or relocate the XStream instance under load, then check Kafka for gaps (expect zero) |
 | **Downstream to PostgreSQL** | [downstream/README.md](../downstream/README.md): Option A `./docker/scripts/start-downstream.sh` (Python consumer); Option B switch to Avro mode, then `./docker/scripts/deploy-jdbc-sink.sh` | A PostgreSQL copy kept in sync, either as typed tables (JDBC sink connector) or as current state + change history (Python consumer) |
-| **Throughput** | `ORDMGMT_PWD='<pwd>' ./oracle-database/run-generate-heavy-cdc-load.sh 100000` (needs `tnsnames.ora`, see [oracle-database/README.md](../oracle-database/README.md)) → [load-testing/](../load-testing/README.md), [PERFORMANCE-OPTIMIZATION.md](PERFORMANCE-OPTIMIZATION.md) | How fast changes flow and where the bottleneck is |
-| **Add your own table** | [`11-add-table-to-cdc.sql`](../oracle-database/11-add-table-to-cdc.sql), [`13-onboard-mtx-transaction-items.md`](../oracle-database/13-onboard-mtx-transaction-items.md) | Extending CDC to new tables |
+| **Throughput** | `ORDMGMT_PWD='<pwd>' ./oracle-database/run-generate-heavy-cdc-load.sh 100000` (needs `tnsnames.ora`, see [oracle-database/README.md](../oracle-database/README.md)) → [reference results](REFERENCE-DEPLOYMENT.md#throughput), [PERFORMANCE-OPTIMIZATION.md](PERFORMANCE-OPTIMIZATION.md) | How fast changes flow and where the bottleneck is |
+| **Add your own table** | [`11-add-table-to-cdc.sql`](../oracle-database/11-add-table-to-cdc.sql) (then add the table to `table.include.list` and restart the connector) | Extending CDC to new tables |
 
 ---
 
@@ -436,7 +436,7 @@ Within a few seconds the consumer prints an event with `"op":"c"` and your row u
 | `ORA-28000` (account locked) | Too many failed logins | `oracle-database/unlock-ordermgmt.sh`, or `ALTER USER ... ACCOUNT UNLOCK` |
 | `No suitable driver` / OCI driver errors | `ORACLE_INSTANTCLIENT_PATH` wrong, or jars missing | Phase 3.3; check `docker/.env` and restart Connect |
 | Only some topics appear | `04b` not run | Run `04b`, then make a change in the missing tables |
-| `permission denied` on a script | Folder copied without executable bits | `chmod +x docker/scripts/*.sh oracle-database/*.sh load-testing/scripts/*.sh` |
+| `permission denied` on a script | Folder copied without executable bits | `chmod +x docker/scripts/*.sh oracle-database/*.sh` |
 | `docker: permission denied` | Still in the old login session | Log out and back in after `install-docker.sh` |
 
 More: [troubleshooting/TROUBLESHOOTING.md](../troubleshooting/TROUBLESHOOTING.md).

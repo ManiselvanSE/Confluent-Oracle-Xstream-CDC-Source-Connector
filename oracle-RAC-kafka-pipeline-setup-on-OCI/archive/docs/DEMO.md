@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # Demo Script: End-to-End CDC Flow (MTX_TRANSACTION_ITEMS)
 
 A step-by-step script for live demonstrations showing data flow from **Oracle** → **XStream** → **Kafka** → **Consumer**.

@@ -47,13 +47,8 @@ cp xstream-connector/oracle-xstream-rac-docker.json.example xstream-connector/or
 | `stop-docker-cluster.sh` | Stop all containers |
 | `precreate-topics.sh` | Create CDC topics with replication factor 3 |
 | `deploy-connector.sh` | Deploy Oracle XStream connector via REST |
-| `complete-migration-on-vm.sh` | Deploy connector (run on VM after cluster is up) |
 | `increase-rf-to-3.sh` | Raise CDC topics and Kafka Connect internal topics to replication factor 3 (all partitions; existing clusters) |
 | `install-docker.sh` | Install Docker on Oracle Linux 9 (`sudo ./docker/scripts/install-docker.sh`) |
-
-## Migration
-
-See [MIGRATION.md](MIGRATION.md) for migrating from the single-broker bare metal setup.
 
 ## Data Volumes
 

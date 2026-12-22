@@ -122,9 +122,6 @@ Check logs: `docker logs connect --tail 100`
 
 **Goal:** Produce visible throughput in Grafana "Oracle XStream Connector Throughput" and "CDC Throughput" panels.
 
-### Light load (~200 rows, 30 sec)
-**Script:** `oracle-database/15-generate-cdc-throughput.sql`
-
 ### Heavy load (10,000+ rows, high throughput)
 **Script:** `oracle-database/16-generate-heavy-cdc-load.sql` – inserts as fast as possible for sustained high connector throughput.
 
@@ -139,19 +136,7 @@ export ORDMGMT_PWD='<ordermgmt-password>'   # required by the run scripts
 ./run-generate-heavy-cdc-load.sh 50000
 ```
 
-**Run (from host with Oracle client):**
-```bash
-sqlplus ordermgmt/"<password>"@//<rac-scan>:1521/<service> @oracle-database/15-generate-cdc-throughput.sql
-```
-
-**Example (OCI RAC) – use run script (handles TNS and password with @):**
-```bash
-cd oracle-database
-export ORDMGMT_PWD='<ordermgmt-password>'
-./run-generate-cdc-throughput.sh      # light
-./run-generate-heavy-cdc-load.sh      # heavy (10K rows)
-./run-generate-heavy-cdc-load.sh 50000 # heavier (50K rows)
-```
+The run script uses the `XSTRPDB` alias from `oracle-database/tnsnames.ora` (copy `tnsnames.ora.example`). The light 200-row generator (`15`) moved to `archive/oracle-database/`.
 
 **If ORA-28000 (account locked):** Unlock as SYSDBA: `ALTER USER ordermgmt ACCOUNT UNLOCK;`
 

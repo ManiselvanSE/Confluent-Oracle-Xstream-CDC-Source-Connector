@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../../README.md) for what replaces it, or start at the main [README](../../../README.md).
+
 # Oracle XStream CDC Connector – Throughput Metrics
 
 This guide explains how to monitor **how much throughput the Oracle XStream CDC connector processes** from the Oracle RAC database into Kafka.
@@ -80,7 +82,7 @@ Kafka Exporter does **not** expose per-topic messages/sec or connector throughpu
 - **Consumer lag:** `kafka_consumergroup_lag` – how far behind consumers are
 - **Topic partitions:** `kafka_topic_partitions{topic=~"racdb.*"}` – partition count per CDC topic
 
-To get **throughput**, you must enable JMX exporters (see [monitoring/README.md](../README.md)).
+To get **throughput**, you must enable JMX exporters (see [monitoring/README.md](../../../monitoring/README.md)).
 
 ---
 

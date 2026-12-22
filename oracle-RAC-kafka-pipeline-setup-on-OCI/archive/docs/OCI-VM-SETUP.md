@@ -1,3 +1,5 @@
+> **Archived:** not part of the workshop and not re-validated; may be outdated. See the [archive index](../README.md) for what replaces it, or start at the main [README](../../README.md).
+
 # OCI VM Setup for Oracle XStream CDC Connector
 
 Step-by-step guide to create the Connector VM on Oracle Cloud Infrastructure.
@@ -49,7 +51,7 @@ oci network subnet create \
 
 ## 3. Security List (Ingress Rules)
 
-> Kafka (9092/9094/9095), Connect REST (8083) and Grafana (3000) are **not** opened: Kafka advertises `localhost` and these endpoints are unauthenticated. Reach them through an SSH tunnel. To serve remote consumers, see [ARCHITECTURE.md › Network Components](ARCHITECTURE.md#network-components).
+> Kafka (9092/9094/9095), Connect REST (8083) and Grafana (3000) are **not** opened: Kafka advertises `localhost` and these endpoints are unauthenticated. Reach them through an SSH tunnel. To serve remote consumers, see [ARCHITECTURE.md › Network Components](../../docs/ARCHITECTURE.md#network-components).
 
 | Source | Port | Protocol | Purpose |
 |--------|------|----------|---------|
