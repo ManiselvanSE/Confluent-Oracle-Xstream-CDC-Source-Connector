@@ -12,7 +12,7 @@ It builds on the base stack in [monitoring/README.md](../README.md) (Prometheus,
 
 ![Operations dashboard during a RAC failover (full)](../../screenshots/grafana-cdc-operations-failover.png)
 
-*Simulated data, rendered with the real dashboard, recording rules and Prometheus/Grafana versions from this repo. Scenario: steady load, the RAC instance running XStream is aborted at 16:00, XStream moves to instance 2, the connector task fails and is restarted, the backlog catches up at ~2.3K/s, and p95 latency spikes then recovers. Heavy-load test at 16:20. Red dashed line = XStream failover annotation; shaded band = critical alerts firing.*
+*Real data from the reference deployment (2-node RAC, 19.33): unplanned abort of the instance running XStream (scenario B), with the critical-alert band, owner instance 2 → 1, open instances 2 → 1 → 2, and the capture/connector catch-up after recovery. Times in IST (UTC+5:30). The load test and scenarios A, C, D: [grafana-cdc-operations-load-and-failovers.png](../../screenshots/grafana-cdc-operations-load-and-failovers.png).*
 
 ---
 
@@ -67,13 +67,14 @@ The panel **Changes per second through each hop** plots the same flow at five po
 
 | Hop | Recording rule | Raw metric |
 |-----|----------------|------------|
-| 1 Oracle capture (redo mined) | `cdc:oracle_capture_rate:1m` | `rate(oracledb_xstream_capture_total_messages_captured[2m])` |
+| 0 Redo changes scanned (all tables) | `cdc:oracle_capture_rate:1m` | `rate(oracledb_xstream_capture_total_messages_captured[2m])` |
+| 1 Oracle capture (changes for the connector) | `cdc:oracle_enqueue_rate:1m` | `rate(oracledb_xstream_capture_total_messages_enqueued[2m])` |
 | 2 Outbound → connector | `cdc:oracle_outbound_send_rate:1m` | `rate(oracledb_xstream_outbound_total_messages_sent[2m])` |
 | 3 Connector poll / write | `cdc:connector_poll_rate`, `cdc:connector_write_rate` | `kafka_connect_source_task_metrics_source_record_{poll,write}_rate` |
 | 4 Kafka CDC topics | `cdc:kafka_cdc_messages_in:rate1m` | `rate(kafka_topic_partition_current_offset{topic=~"racdb\\..*"}[1m])` |
 | 5 Applied to target | `cdc:downstream_apply_rate:1m` (Python consumer) / `cdc:jdbc_sink_write_rate` (JDBC sink) | `rate(cdc_consumer_events_total[1m])` / `kafka_connect_sink_task_metrics_sink_record_send_rate` |
 
-**How to read it:** under steady load the lines run close together. The first line that drops below the one before it is the bottleneck. For example, if capture is high and the connector is low, look at connector tuning ([PERFORMANCE-OPTIMIZATION.md](../../docs/PERFORMANCE-OPTIMIZATION.md)). Oracle capture counts every captured table; the connector counts only tables in `table.include.list`.
+**How to read it:** under steady load the lines run close together. The first line that drops below the one before it is the bottleneck. For example, if capture is high and the connector is low, look at connector tuning ([PERFORMANCE-OPTIMIZATION.md](../../docs/PERFORMANCE-OPTIMIZATION.md)). Line 0 counts every redo change the capture process scans (all tables, so it's usually much higher); compare line 1, the changes enqueued for the connector, with the connector lines. Measured on the reference RAC: 38,210 scanned vs 747 enqueued after setup.
 
 Capacity test: run `oracle-database/run-generate-heavy-cdc-load.sh 500000` and watch which hop reaches its ceiling first.
 
@@ -126,7 +127,7 @@ If step 4 doesn't happen within a few minutes, `XStreamOutboundNotAttached` or `
 |--------------|-------------|
 | Task crashed (FAILED) | `CDCConnectorTaskFailed`: `kafka_connect_worker_connector_task_count{state="failed"}` |
 | Nothing running (not deployed, paused) | `CDCConnectorNotRunning` |
-| **Silent stall:** Oracle captures, connector writes nothing | `CDCConnectorStalled`: `cdc:oracle_capture_rate:1m > 0` and connector write rate = 0 for 5m |
+| **Silent stall:** Oracle enqueues changes, connector writes nothing | `CDCConnectorStalled`: `cdc:oracle_enqueue_rate:1m > 1` (ignores the small background trickle of internal changes) and connector write rate = 0 for 5m |
 | Bad records | `CDCConnectorRecordErrors`: `increase(kafka_connect_task_error_total_record_errors[5m])` |
 | Offset commits failing (more replay after restart) | `CDCConnectorOffsetCommitFailing` |
 | Connector detached from Oracle | `XStreamOutboundNotAttached` (Oracle side) |
@@ -201,7 +202,11 @@ Already part of the monitoring stack. [`jmx/kafka-connect.yml`](../jmx/kafka-con
     prom/prometheus:v2.47.0 test rules /etc/prometheus/tests/cdc-alerts.test.yml
   ```
 
-Panels for optional components show **No data / n/a** until the component is enabled.
+Panels for optional components show **No data / n/a** until the component is enabled. End-to-end latency comes from the Python consumer, so it stays empty in Avro mode.
+
+**Grafana version:** use 10.4.x (the compose file pins 10.4.19). Grafana 10.2.0 fails to set permissions on provisioned dashboards, so users with the Viewer role get *403*. If you upgrade an existing install, recreate the `grafana-data` volume (or re-provision the dashboards) so the permissions are written correctly.
+
+**Oracle exporter noise:** the exporter's built-in default metrics (sessions, tablespace, alert log, ...) log occasional errors with the read-only monitoring user. The lab's XStream/RAC metrics are unaffected; ignore those lines or trim the default metrics file.
 
 ---
 
@@ -266,10 +271,14 @@ If it wasn't planned, check why the previous owner instance went down (`srvctl s
 The cluster is running without spare capacity. `srvctl status database -db <db_unique_name>`; check the OCI Console → DB System → Nodes. Start the instance once it's safe: `srvctl start instance -db <db> -instance <inst>`. CDC should already have moved; verify with `17-rac-xstream-placement.sql`.
 
 ### XStreamCaptureNotRunning
-Expected for up to a minute or two during failover. If it lasts longer: run `@oracle-database/09-check-and-start-xstream.sql` (it starts capture and apply if they are disabled) and check `dba_capture.error_message` and the alert log.
+Expected for up to a minute or two during a planned move. If it lasts longer (it did after an unplanned instance abort in the reference run):
+1. `@oracle-database/09-check-and-start-xstream.sql` starts capture and apply if they are disabled.
+2. Check `17-rac-xstream-placement.sql` section 2. If `OWNER_INSTANCE` still points at a **dead** instance, move ownership to a live one: `DBMS_AQADM.ALTER_QUEUE_TABLE(queue_table => '<owner>.<queue_table>', primary_instance => <live_inst>, secondary_instance => 0)`. Capture starts there within seconds.
+3. Restart the connector task if it is FAILED (see `CDCConnectorTaskFailed`).
+Also check `dba_capture.error_message` and the alert log.
 
 ### XStreamComponentDisabled
-Capture or apply is DISABLED or ABORTED in the dictionary and won't restart on its own. Run `SELECT capture_name, status, error_number, error_message FROM dba_capture;`, fix the cause, then run `09-check-and-start-xstream.sql`.
+Capture or apply is DISABLED or ABORTED in the dictionary and won't restart on its own. After an unplanned instance abort the reference run found the outbound/apply `XOUT` DISABLED. Run `SELECT capture_name, status, error_number, error_message FROM dba_capture;`, fix the cause, then run `09-check-and-start-xstream.sql`.
 
 ### XStreamOutboundNotAttached
 No connector session is attached to the outbound server. Check the connector status. After a failover, restart the task so it reconnects through SCAN to the new owner instance. Also verify that `database.service.name` matches `gv$services` (the service follows the queue owner).
@@ -287,7 +296,7 @@ The target is slower than the stream. Increase partitions and consumer instances
 `docker logs cdc-consumer`; check that PostgreSQL is up (`docker exec postgres pg_isready`). The consumer resumes from its last committed offset after a restart: `docker restart cdc-consumer`.
 
 ### KafkaBrokerCountLow
-`docker ps -a | grep kafka`; `docker logs kafka<N>`; `docker start kafka<N>`. Leaders move to the remaining brokers; with RF=3 and `min.insync.replicas` ≤ 2, writes continue with one broker down.
+Kafka Exporter caches cluster metadata, so this can fire about a minute after `KafkaBrokerDown`. `docker ps -a | grep kafka`; `docker logs kafka<N>`; `docker start kafka<N>`. Leaders move to the remaining brokers; with RF=3 and `min.insync.replicas` ≤ 2, writes continue with one broker down.
 
 ### KafkaUnderReplicatedPartitions
 Usually follows a broker restart and clears once replicas catch up. If it persists, check broker disk, network and logs. Run `kafka-topics --describe --under-replicated-partitions` to list affected topics.

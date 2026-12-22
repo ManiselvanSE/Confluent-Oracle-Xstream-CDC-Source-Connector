@@ -11,8 +11,10 @@ services:
     ports:
       - "9092:9092"
       - "9990:9990"
-    environment:
-      KAFKA_OPTS: "-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml"
+    # JMX agent only for the broker process. Setting KAFKA_OPTS under "environment" makes every
+    # Kafka CLI in the container (healthcheck, docker exec kafka-topics, ...) start the agent too,
+    # collide on port 9990 and crash - which can also kill the broker at startup.
+    command: ["bash", "-c", "export KAFKA_OPTS='-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml'; exec /etc/confluent/docker/run"]
     volumes:
       - ../monitoring/jmx/kafka-broker.yml:/opt/jmx-exporter/kafka-broker.yml:ro
 
@@ -24,8 +26,10 @@ services:
     ports:
       - "9094:9094"
       - "9991:9990"
-    environment:
-      KAFKA_OPTS: "-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml"
+    # JMX agent only for the broker process. Setting KAFKA_OPTS under "environment" makes every
+    # Kafka CLI in the container (healthcheck, docker exec kafka-topics, ...) start the agent too,
+    # collide on port 9990 and crash - which can also kill the broker at startup.
+    command: ["bash", "-c", "export KAFKA_OPTS='-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml'; exec /etc/confluent/docker/run"]
     volumes:
       - ../monitoring/jmx/kafka-broker.yml:/opt/jmx-exporter/kafka-broker.yml:ro
 
@@ -37,8 +41,10 @@ services:
     ports:
       - "9095:9095"
       - "9992:9990"
-    environment:
-      KAFKA_OPTS: "-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml"
+    # JMX agent only for the broker process. Setting KAFKA_OPTS under "environment" makes every
+    # Kafka CLI in the container (healthcheck, docker exec kafka-topics, ...) start the agent too,
+    # collide on port 9990 and crash - which can also kill the broker at startup.
+    command: ["bash", "-c", "export KAFKA_OPTS='-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml'; exec /etc/confluent/docker/run"]
     volumes:
       - ../monitoring/jmx/kafka-broker.yml:/opt/jmx-exporter/kafka-broker.yml:ro
 
@@ -47,8 +53,8 @@ services:
       context: .
       dockerfile: Dockerfile.schema-registry-jmx
     image: schema-registry-jmx:7.9.0
-    environment:
-      SCHEMA_REGISTRY_OPTS: "-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9992:/opt/jmx-exporter/schema-registry.yml"
+    # JMX agent only for the Schema Registry process (same reason as the brokers above)
+    command: ["bash", "-c", "export SCHEMA_REGISTRY_OPTS='-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9992:/opt/jmx-exporter/schema-registry.yml'; exec /etc/confluent/docker/run"]
     ports:
       - "8081:8081"
       - "9993:9992"
@@ -119,7 +125,8 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:10.2.0
+    # 10.4.x: 10.2.0 fails to set permissions on provisioned dashboards (Viewers get 403)
+    image: grafana/grafana:10.4.19
     container_name: grafana
     environment:
       GF_SECURITY_ADMIN_USER: admin

@@ -22,8 +22,10 @@ USER appuser
 RUN confluent-hub install --no-prompt confluentinc/kafka-connect-oracle-xstream-cdc-source:latest
 
 # Debezium JDBC sink connector (Apache 2.0) for the optional PostgreSQL sink path (Avro mode).
+# Use 3.x: 2.7.x calls a Connect API removed in Kafka 3.8+ (NoSuchMethodError on CP 7.9 / Kafka 3.9).
+# 3.1.2 matches the Debezium core bundled with the Oracle XStream CDC connector 1.7.0.
 # Understands the CDC change-event envelope natively: upserts, deletes, table creation, type mapping.
-ARG DEBEZIUM_JDBC_VERSION=2.7.4.Final
+ARG DEBEZIUM_JDBC_VERSION=3.1.2.Final
 RUN curl -sfL "https://repo1.maven.org/maven2/io/debezium/debezium-connector-jdbc/${DEBEZIUM_JDBC_VERSION}/debezium-connector-jdbc-${DEBEZIUM_JDBC_VERSION}-plugin.tar.gz" \
     | tar -xz -C /usr/share/confluent-hub-components
 

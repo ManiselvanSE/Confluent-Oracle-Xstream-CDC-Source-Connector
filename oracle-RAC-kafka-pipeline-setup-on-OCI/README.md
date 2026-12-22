@@ -56,7 +56,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 | 14 | **Measure and tune throughput** | Generate heavy Oracle load and Kafka step tests; apply connector, producer and JVM tuning | [load-testing/](load-testing/README.md), [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) | Bottleneck analysis; >10K records/sec reached in this lab environment |
 | 15 | **Troubleshoot real failures** | Diagnose ORA-12514, ORA-28000, missing grants, OCI driver and Connect issues | [troubleshooting/TROUBLESHOOTING.md](troubleshooting/TROUBLESHOOTING.md) | Field-tested fixes for the errors teams hit most in POCs |
 
-> **Validation status:** use cases 1–4, 7, 14 and 15 were run in the reference OCI environment. The use case 6 consumer was tested against Kafka and PostgreSQL with replayed, duplicated and out-of-order events. For use cases 8–13, the alert rules pass `promtool` unit tests (failover, instance loss, stall, failed task), every dashboard query was checked against Prometheus, and end-to-end latency was verified with the consumer. The Oracle exporter queries (needed for the Oracle panels) and the use case 5 failover scripts have not yet been run against RAC. Record your results in the failover lab's results table.
+> **Validation status:** all use cases were run end to end on a real 2-node Oracle RAC 19c on OCI (Dec 2026); see [docs/REFERENCE-DEPLOYMENT.md](docs/REFERENCE-DEPLOYMENT.md). Highlights: 200K inserts reached Kafka about 13 s after the load started; all four failover scenarios had **0 gaps**; the unplanned instance abort needed **manual recovery steps** (documented in the [failover lab](docs/RAC-FAILOVER-LAB.md#scenario-b-unplanned-failure-abort-the-owning-instance)). The run found and fixed 10 defects and 8 documentation gaps in the lab itself.
 
 ## Who This Is For
 
@@ -166,6 +166,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 | B10 | Verify: `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status \| jq .`, then run the [end-to-end demo](#demo-end-to-end-flow) |
 
 **Detailed guides:**
+- [docs/REFERENCE-DEPLOYMENT.md](docs/REFERENCE-DEPLOYMENT.md) – **Reference deployment on real RAC**: OCI steps, results, throughput, failover outcomes, issues fixed
 - [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) – **Spin up the lab from scratch** (prerequisites, components, phase-by-phase setup, explore, tear down)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) – Architecture diagram, network components
 - [docs/OCI-VM-SETUP.md](docs/OCI-VM-SETUP.md) – VCN, subnet, VM, security rules
@@ -253,6 +254,7 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 │   └── oci-db-system-nodes.png       # OCI RAC nodes (redacted)
 └── docs/
     ├── GETTING-STARTED.md         # Spin up the lab from scratch
+    ├── REFERENCE-DEPLOYMENT.md    # Real-RAC run: OCI steps, results, issues fixed
     ├── ARCHITECTURE.md            # Diagram, Environment Overview, network
     ├── OCI-VM-SETUP.md            # VCN, subnet, VM, security rules
     ├── OCI-DB-SYSTEM-SETUP.md     # DB System config reference (masked screenshots)
@@ -386,11 +388,11 @@ docker exec -i postgres psql -U cdc -d cdc < downstream/sql/explore.sql
 
 ## Screenshots
 
-### Operations dashboard during a RAC failover
+### Operations dashboard: load test and failovers (real RAC)
 
-![Oracle XStream CDC - Operations dashboard during a RAC instance failover](screenshots/grafana-cdc-operations-overview.png)
+![Oracle XStream CDC - Operations dashboard during load test and failovers](screenshots/grafana-cdc-operations-overview.png)
 
-*Simulated data, rendered with the real dashboard, recording rules and Prometheus/Grafana versions from this repo. Scenario: steady load, the RAC instance running XStream is aborted at 16:00, XStream moves to instance 2, the connector task fails and is restarted, the backlog catches up at ~2.3K/s, and p95 latency spikes then recovers. Heavy-load test at 16:20. Red dashed line = XStream failover annotation; shaded band = critical alerts firing.* Full dashboard, including the RAC/failover and errors rows: [screenshots/grafana-cdc-operations-failover.png](screenshots/grafana-cdc-operations-failover.png). How to read it: [OPERATIONAL-MONITORING.md](monitoring/docs/OPERATIONAL-MONITORING.md#o4-rac-failover-detection).
+*Real data from the reference deployment: 200K-row load test, then failover scenarios A (planned relocation), C (broker loss) and D (Connect restart). Times in IST (UTC+5:30).*
 
 ### Kafka Overview dashboard (reference environment)
 

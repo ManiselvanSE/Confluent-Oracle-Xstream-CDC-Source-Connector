@@ -7,9 +7,12 @@ groups:
   - name: cdc-throughput
     interval: 15s
     rules:
-      # Hop 1: Oracle capture (changes mined from redo, all RAC threads)
+      # Hop 1: Oracle capture. "captured" counts every redo change the capture process scans (all tables);
+      # "enqueued" counts only changes that match the capture rules, i.e. what the connector will receive.
       - record: cdc:oracle_capture_rate:1m
         expr: sum(rate(oracledb_xstream_capture_total_messages_captured[2m]))
+      - record: cdc:oracle_enqueue_rate:1m
+        expr: sum(rate(oracledb_xstream_capture_total_messages_enqueued[2m]))
       # Hop 2: Outbound server -> connector
       - record: cdc:oracle_outbound_send_rate:1m
         expr: sum(rate(oracledb_xstream_outbound_total_messages_sent[2m]))

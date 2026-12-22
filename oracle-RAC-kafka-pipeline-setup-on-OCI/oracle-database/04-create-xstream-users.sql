@@ -3,7 +3,7 @@
 -- Run as SYSDBA - for CDB/PDB (multi-tenant) environment
 -- Based on: https://docs.confluent.io/kafka-connectors/oracle-xstream-cdc-source/current/prereqs-validation.html
 -- =============================================================================
--- Password must meet Oracle policy: 2+ uppercase, 2+ lowercase, 1+ digit, 1+ special
+-- Password must meet the OCI DB System policy: 2+ uppercase, 2+ lowercase, 2+ digits, 2+ special (_ # -)
 -- You are prompted for both passwords (input hidden). The c##cfltuser password goes into
 -- database.password in xstream-connector/oracle-xstream-rac-docker.json.
 -- PDB: XSTRPDB

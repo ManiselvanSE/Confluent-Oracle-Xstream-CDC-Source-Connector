@@ -123,7 +123,7 @@ Table created.
 | Error | Cause | Fix |
 |-------|-------|-----|
 | ORA-65096 | In CDB root | Script includes `ALTER SESSION SET CONTAINER = XSTRPDB` |
-| ORA-28003 | Password too weak | Use password with 2+ uppercase, 2+ lowercase, 1+ digit, 1+ special |
+| ORA-28003 | Password too weak | Use password with 2+ uppercase, 2+ lowercase, 2+ digits, 2+ (`_ # -`) special |
 | ORA-01543 | Tablespace exists | Script handles this; safe to ignore |
 
 ---

@@ -8,7 +8,7 @@
 ALTER SYSTEM SET enable_goldengate_replication=TRUE SCOPE=BOTH;
 
 -- 2. Verify XStream is enabled
-SELECT INSTANCE_NAME, VALUE 
+SELECT INST_ID, VALUE 
 FROM GV$PARAMETER 
 WHERE NAME = 'enable_goldengate_replication';
 

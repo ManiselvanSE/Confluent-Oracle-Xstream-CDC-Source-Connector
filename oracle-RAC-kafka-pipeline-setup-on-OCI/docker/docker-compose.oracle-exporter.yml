@@ -16,6 +16,9 @@ services:
       # CDB root service via SCAN, e.g. racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521/<cdb-service>
       DB_CONNECT_STRING: ${ORACLE_MONITOR_CONNECT_STRING:?Set ORACLE_MONITOR_CONNECT_STRING in docker/.env}
       CUSTOM_METRICS: /exporter/xstream-metrics.toml
+      # Reuse connections: the default (0 idle) opens ~20 new sessions per scrape and some fail with "driver: bad connection"
+      DATABASE_MAXIDLECONNS: "10"
+      DATABASE_MAXOPENCONNS: "10"
     volumes:
       - ../monitoring/oracle-exporter/xstream-metrics.toml:/exporter/xstream-metrics.toml:ro
     ports:

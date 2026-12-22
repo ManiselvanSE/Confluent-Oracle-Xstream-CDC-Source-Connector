@@ -1,10 +1,10 @@
 # RAC Failover Lab: Proving CDC Survives Instance Loss
 
-This lab shows the main reason to run CDC on **RAC**: when the database instance running XStream goes away, capture moves to a surviving instance, the connector reconnects through SCAN, and **no committed change is lost**.
+This lab shows the main reason to run CDC on **RAC**: when the database instance running XStream goes away, capture can continue on a surviving instance, the connector reconnects through SCAN, and **no committed change is lost**. It also shows, honestly, which parts recover automatically and which need an operator.
 
 You will run a steady stream of numbered inserts, cause failures while it runs, and then check Kafka for **gaps** (lost changes) and **duplicates** (redelivered changes).
 
-> **Status:** these scenarios and scripts were written for this lab but have not yet been run end-to-end against the reference environment. Record your own results in the [results table](#5-record-your-results). Run them only in a non-production environment.
+> **Validated on a real 2-node RAC** (OCI Base Database Service, 19c, Dec 2026); see the [reference results](#reference-results) and [REFERENCE-DEPLOYMENT.md](REFERENCE-DEPLOYMENT.md). All four scenarios: **0 gaps**. Planned relocation, broker loss and Connect restart recovered automatically; the **unplanned instance abort needed three manual steps**. Run these only in a non-production environment.
 
 ---
 
@@ -27,7 +27,7 @@ You will run a steady stream of numbered inserts, cause failures while it runs, 
 |---------|------------------------|
 | **Queue ownership** | The XStream queue is owned by one instance at a time (`DBA_QUEUE_TABLES.OWNER_INSTANCE`). Capture and the outbound server run there. |
 | **Queue service** | Oracle creates a service for the queue (`SYS$SYS.Q$_XOUT_*`) that runs only on the owning instance. The connector's `database.service.name` points to it, so SCAN always routes the connector to the right instance. |
-| **Ownership moves** | If the owning instance fails, ownership moves to a surviving instance (the `secondary_instance` if set, otherwise any available one), and capture and outbound restart there. |
+| **Ownership moves** | On a planned move (`DBMS_AQADM.ALTER_QUEUE_TABLE`) capture and outbound restart on the new owner within seconds. On an **unplanned** instance failure Oracle should transfer ownership to a surviving instance, but in the reference run it did **not** within 8+ minutes; see [scenario B](#scenario-b-unplanned-failure-abort-the-owning-instance). |
 | **All threads are captured** | One capture process mines redo from **every** RAC thread, so changes committed on any instance reach Kafka. |
 | **Restart position** | The connector stores its position in Kafka Connect offsets and resumes from it. Changes after the last committed offset can be **delivered again** (at-least-once delivery). |
 
@@ -100,17 +100,31 @@ Each scenario uses its own `run_id`, so results don't mix.
 2. On a DB node, as the `oracle` user (`ssh opc@<node>` then `sudo su - oracle`), abort the instance that **owns the queue**:
    ```bash
    srvctl status database -db <db_unique_name>
-   srvctl stop instance -db <db_unique_name> -instance <owning_instance_name> -stopoption abort
+   srvctl stop instance -db <db_unique_name> -instance <owning_instance_name> -stopoption abort -force
    ```
+   `-force` is required on OCI DB Systems because the PDB's managed service runs on the instance (`CRS-2974` without it).
    *Alternative:* OCI Console → DB System → Nodes → node ⋮ → **Reboot**. This tests the node failing as a whole.
-3. What you should see:
-   - The marker load prints `session ended with an error … Reconnecting` if it was connected to that instance, then resumes on the survivor.
-   - `17-rac-xstream-placement.sql` shows ownership, capture and outbound on the surviving instance, typically within a minute or two.
-   - Connector throughput in Grafana drops to zero, then recovers.
-4. Bring the instance back: `srvctl start instance -db <db_unique_name> -instance <owning_instance_name>`
-5. Verify: `./docker/scripts/verify-cdc-sequence.sh abort1 3000`
+3. **What happened in the reference run** (and what to watch for):
+   - Sessions on the aborted instance are cut; the marker load reconnects through SCAN if it was connected there.
+   - The queue *service* moved to the survivor, but **`OWNER_INSTANCE` stayed on the dead instance**, capture ran nowhere, outbound/apply `XOUT` became **DISABLED**, and the connector task went **FAILED** (`OCI-03113`). It stayed that way for 8+ minutes.
+   - The alerts fired as designed: `RACInstanceDown`, `CDCConnectorTaskFailed`, `XStreamComponentDisabled`, `XStreamCaptureNotRunning`, `XStreamOutboundNotAttached`.
+4. **Recover** (the [runbook](../monitoring/docs/OPERATIONAL-MONITORING.md#alert-runbook) steps; about 1 minute once started):
+   ```bash
+   # a) start capture/apply if disabled
+   sqlplus ... as sysdba @oracle-database/09-check-and-start-xstream.sql
+   # b) move queue ownership to a surviving instance (here: 1)
+   sqlplus ... as sysdba <<'SQL'
+   BEGIN DBMS_AQADM.ALTER_QUEUE_TABLE(queue_table => '<QUEUE_OWNER>.<QUEUE_TABLE>', primary_instance => 1, secondary_instance => 0); END;
+   /
+   SQL
+   # c) restart the failed connector task
+   curl -s -X POST "http://localhost:8083/connectors/<connector>/restart?includeTasks=true&onlyFailed=true"
+   ```
+   In the reference run capture was running on instance 1 15 s after step b, and the connector was attached and RUNNING 15 s after step c. Capture then caught up from redo.
+5. Bring the instance back: `srvctl start instance -db <db_unique_name> -instance <owning_instance_name>`. Reset preferences if you set them: `ALTER_QUEUE_TABLE(..., primary_instance => 0, secondary_instance => 0)`.
+6. Verify: `./docker/scripts/verify-cdc-sequence.sh abort1 3000` (`FORMAT=avro` in Avro mode).
 
-**Expected:** `Missing (gaps): 0`. The `Inserted by RAC instance` breakdown shows rows from **both** instances, which proves capture reads every redo thread. Some duplicates are normal.
+**Expected:** `Missing (gaps): 0`, even with a long capture outage: XStream keeps every change in redo until capture resumes. **Plan for operator action** (or automation of steps a–c) on unplanned instance loss rather than assuming hands-off failover. Some duplicates are normal.
 
 ### Scenario C: Kafka broker failure
 
@@ -170,6 +184,19 @@ For production, put the restart check in automation (or your monitoring alerts o
 | C broker | | | | 3000 | | | | |
 | D connect | | | | 3000 | | | | |
 
+### Reference results
+
+2-node RAC (VM.Standard.E5.Flex, 19c EE-EP), connector VM 4 OCPU / 32 GB, Avro mode with the PostgreSQL JDBC sink applying in parallel; 3000 marker rows at 10/s per scenario.
+
+| Scenario | Failure | Connector | Gaps | Duplicates | PostgreSQL rows | Manual steps | Alerts fired |
+|----------|---------|-----------|------|------------|-----------------|--------------|--------------|
+| A planned | Queue relocated 1 → 2 | Re-attached on instance 2 in ~30 s, task never left RUNNING | 0 | 0 | 3000 | none | `XStreamFailoverDetected` |
+| B abort | Owning instance aborted | Task FAILED (`OCI-03113`) | 0 | 0 | 3000 | start apply (09), move queue ownership, restart task | `RACInstanceDown`, `CDCConnectorTaskFailed`, `XStreamComponentDisabled`, `XStreamCaptureNotRunning`, `XStreamOutboundNotAttached` |
+| C broker | kafka2 stopped 105 s | Both tasks stayed RUNNING | 0 | 0 | 3000 | none | `KafkaBrokerDown`, `KafkaBrokerCountLow` (~1 min later) |
+| D connect | Connect stopped 2 min | Resumed from stored `lcr_position`, RUNNING 45 s after start | 0 | 0 | 3000 | none | `KafkaConnectDown` |
+
+Dashboard during scenario B: [screenshots/grafana-cdc-operations-failover.png](../screenshots/grafana-cdc-operations-failover.png); load test plus A, C, D: [screenshots/grafana-cdc-operations-load-and-failovers.png](../screenshots/grafana-cdc-operations-load-and-failovers.png).
+
 **Pass criteria:** zero gaps in every scenario. Duplicates are acceptable with at-least-once delivery; the [downstream example](../downstream/README.md) shows how to make consumers idempotent so duplicates don't matter.
 
 ---
@@ -184,7 +211,7 @@ COMMIT;
 
 ## 7. What to take away
 
-- **RAC gives CDC high availability at the source.** XStream moves with queue ownership, and the queue service plus SCAN route the connector to it.
+- **RAC gives CDC high availability at the source, with one caveat.** XStream moves with queue ownership and SCAN routes the connector to it; a planned move is hands-off, but an unplanned instance loss needed operator steps in the reference run. Alert on it and script the recovery.
 - **The guarantee is "no loss, possible duplicates".** Design downstream systems to apply changes idempotently (upsert by primary key, ignore older SCNs).
 - **Watch the whole chain.** Source HA (RAC), transport HA (3 brokers, RF 3) and processing HA (more than one Connect worker) are separate; this lab has the first two built in and shows the gap in the third.
 

@@ -16,7 +16,7 @@ END;
 
 -- Create ordermgmt user (local user in PDB - no C## prefix)
 -- You are prompted for the password (input hidden). Use the same value for ORDMGMT_PWD
--- with the run-*.sh scripts. Oracle policy: 2+ upper, 2+ lower, 1+ digit, 1+ special.
+-- with the run-*.sh scripts. OCI policy: 2+ upper, 2+ lower, 2+ digits, 2+ special (_ # -).
 SET VERIFY OFF
 ACCEPT ordmgmt_pwd CHAR PROMPT 'Password for ordermgmt: ' HIDE
 CREATE USER ordermgmt IDENTIFIED BY "&ordmgmt_pwd"

@@ -49,7 +49,7 @@ tests:
   # Oracle keeps capturing (counter grows) but the connector stops writing at minute 10
   - interval: 1m
     input_series:
-      - series: 'oracledb_xstream_capture_total_messages_captured{inst_id="1",capture_name="CONFLUENT_XOUT1",state="CAPTURING CHANGES"}'
+      - series: 'oracledb_xstream_capture_total_messages_enqueued{inst_id="1",capture_name="CONFLUENT_XOUT1",state="CAPTURING CHANGES"}'
         values: '0+600x30'
       - series: 'kafka_connect_source_task_metrics_source_record_write_rate{connector="oracle-xstream-rac-connector",task="0"}'
         values: '10x10 0x20'
@@ -63,7 +63,7 @@ tests:
           - exp_labels: {severity: critical, layer: connector}
             exp_annotations:
               summary: "Oracle is capturing changes but the connector writes nothing to Kafka"
-              description: "Capture rate 10/s with zero connector writes for 5m: the connector is stuck or detached."
+              description: "Oracle enqueues 10 changes/s for the connector, but the connector wrote nothing for 5m: it is stuck or detached."
               runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectorstalled"
 
   # A connector task goes FAILED at minute 5

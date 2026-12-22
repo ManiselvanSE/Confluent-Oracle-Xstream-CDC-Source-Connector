@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOCKER_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 docker compose -f "$DOCKER_DIR/docker-compose.yml" -f "$DOCKER_DIR/docker-compose.downstream.yml" \
-  up -d --build postgres cdc-consumer
+  up -d --no-deps --build postgres cdc-consumer   # --no-deps: never recreate running brokers (e.g. with the monitoring overlay)
 "$SCRIPT_DIR/enable-prometheus-target.sh" cdc-consumer
 
 echo ""

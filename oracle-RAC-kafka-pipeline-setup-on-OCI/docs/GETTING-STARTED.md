@@ -100,10 +100,10 @@ Basic OCI Console navigation, Linux shell, and SQL*Plus. No prior Kafka or XStre
 | Kafka brokers ×3 (KRaft) | Docker | Confluent Platform 7.9 (Kafka 3.9) | **Required** | Stores CDC topics (RF 3) |
 | Kafka Connect + Oracle XStream CDC Source connector | Docker | CP 7.9 + connector from Confluent Hub | **Required** | Reads XStream, writes Kafka |
 | Schema Registry | Docker | CP 7.9 | Deployed by default | Only used if you switch to Avro or JSON Schema |
-| Prometheus, Grafana, JMX exporters, Kafka Exporter | Docker | Prometheus 2.47, Grafana 10.2 | Optional | Dashboards and alerts ([monitoring/](../monitoring/README.md)) |
+| Prometheus, Grafana, JMX exporters, Kafka Exporter | Docker | Prometheus 2.47, Grafana 10.4 | Optional | Dashboards and alerts ([monitoring/](../monitoring/README.md)) |
 | Oracle Database Observability Exporter | Docker | 1.x | Optional | XStream/RAC metrics: capture state, failover detection |
 | PostgreSQL | Docker | PostgreSQL 16 | Optional | Downstream target ([downstream/](../downstream/README.md)) |
-| Debezium JDBC sink connector | Kafka Connect (installed in the image) | 2.7.4 | Optional | Writes typed PostgreSQL tables (Avro mode) |
+| Debezium JDBC sink connector | Kafka Connect (installed in the image) | 3.1.2 | Optional | Writes typed PostgreSQL tables (Avro mode) |
 | `cdc-consumer` | Docker | Python 3.12 | Optional | Python apply example (JSON mode) |
 
 ---
@@ -139,6 +139,22 @@ You need one VCN with a **private subnet for the database** and a **public subne
 
 ✅ **Checkpoint:** VCN with two subnets; 1521 open from the VCN to the private subnet; 22 open from your IP to the public subnet.
 
+### Option: everything in one private subnet (tested reference layout)
+
+The reference deployment ([REFERENCE-DEPLOYMENT.md](REFERENCE-DEPLOYMENT.md)) put the RAC **and** the connector VM in the same private subnet, with no public IPs. That's more secure and works well, but needs three extra pieces:
+
+| Need | Why | How (OCI CLI; Console equivalents work too) |
+|------|-----|------------------------------------------------|
+| **NAT gateway + route** | The VM must reach GitHub, Docker Hub, Confluent Hub and Maven for the build. A service gateway alone only covers `dnf`. | `oci network nat-gateway create --vcn-id <vcn> --display-name lab-nat-gw`, then add `0.0.0.0/0 → lab-nat-gw` to the subnet's route table (keep existing rules) |
+| **Bastion** | SSH from your workstation to a private VM | `oci bastion bastion create --bastion-type STANDARD --target-subnet-id <subnet> --client-cidr-list '["<your-ip>/32"]' --name lab-bastion --max-session-ttl 10800` |
+| **Port-forwarding session** | No Bastion agent plugin needed on the VM | `oci bastion session create-port-forwarding --bastion-id <bastion> --target-private-ip <vm-ip> --target-port 22 --session-ttl 10800 --ssh-public-key-file <key.pub>`; then `ssh -i <key> -N -L 2222:<vm-ip>:22 -p 22 <session-ocid>@host.bastion.<region>.oci.oraclecloud.com` and `ssh -i <key> -p 2222 opc@localhost` |
+
+Notes from the reference run:
+- The subnet's default "all TCP from the VCN" rule already covered 22 (bastion → VM) and 1521 (VM → SCAN).
+- A new bastion session can answer `Permission denied (publickey)` for up to a minute after it shows ACTIVE. Retry.
+- Sessions last at most 3 hours; create a new one when it expires. For quick checks, **Cloud Shell → Network: private network** into the subnet also works.
+- Reach Grafana with an extra forward through the same tunnel, e.g. `ssh -i <key> -p 2222 -N -L 3000:localhost:3000 opc@localhost`.
+
 ---
 
 ## Phase 2: Oracle RAC DB System
@@ -161,7 +177,7 @@ You need one VCN with a **private subnet for the database** and a **public subne
    - **PDB name: `XSTRPDB`.** ⚠️ Every SQL script in this repo uses this PDB name. If you choose another name, replace `XSTRPDB` in `oracle-database/*` and the connector config.
    - Administrator (SYS) password: record it
    - Automatic backups: optional (you can turn them off for a lab)
-5. Click **Create DB system** and wait until the state is **Available** (typically 1–2+ hours). **Do phase 3 while you wait.**
+5. Click **Create DB system** and wait until the state is **Available** (typically 1–2+ hours; about 2.5 h in the reference run). **Do phase 3 while you wait.** The SCAN listener starts answering on 1521 before the database exists, so wait for *Available*, not for the port.
 6. When it's available, record the **SCAN hostname** (DB system details) and the **CDB and PDB connection strings** (Databases → your database → **DB connection**).
 
 > **Using an existing RAC instead?** Any Oracle 19c or 21c RAC with ASM works if the VM can reach its SCAN on 1521. Either create a PDB named `XSTRPDB` or replace the name in the scripts, and check the tablespace scripts (`01`, `04`), which assume the ASM disk group `+DATA`.
@@ -179,7 +195,7 @@ OCI Console → **Compute → Instances → Create instance**:
 - Image: **Oracle Linux 9**
 - Shape: **VM.Standard.E4.Flex, 4 OCPUs, 16 GB** (use 32 GB if you plan to run monitoring and the downstream example together)
 - Network: `cdc-lab-vcn`, **public** subnet, assign a public IPv4 address
-- Boot volume: **100 GB** (Kafka data lives on it)
+- Boot volume: **100 GB** or more (Kafka data lives on it). Oracle Linux images don't grow into a larger boot volume by themselves; run `sudo /usr/libexec/oci-growfs -y` once after login (the reference VM went from 30 GB to 483 GB usable).
 - Add your SSH public key
 
 ### 3.2 Base tools, project and Docker
@@ -187,7 +203,7 @@ OCI Console → **Compute → Instances → Create instance**:
 ```bash
 ssh -i <your-key>.pem opc@<vm-public-ip>
 
-sudo dnf install -y git jq unzip libaio nmap-ncat
+sudo dnf install -y git jq unzip libaio libnsl nmap-ncat   # libnsl: SQL*Plus needs libnsl.so.1, not installed on OL9 by default
 
 git clone --depth 1 https://github.com/ManiselvanSE/Confluent-Oracle-Xstream-CDC-Source-Connector.git
 cp -r Confluent-Oracle-Xstream-CDC-Source-Connector/oracle-RAC-kafka-pipeline-setup-on-OCI ~/
@@ -262,13 +278,17 @@ SYS="sys@//$SCAN:1521/$CDB_SVC as sysdba"
 | 06 | `sqlplus -L "c##xstrmadmin@//$SCAN:1521/$CDB_SVC" @06-create-outbound-ordermgmt.sql` | c##xstrmadmin (**not** AS SYSDBA) | Creates capture `CONFLUENT_XOUT1` and outbound server `XOUT`, sets the connect user and the RAC service option |
 | 08 | `sqlplus -L "$SYS" @08-verify-xstream-outbound.sql` | SYS | Verifies the configuration |
 
-> Passwords must satisfy the Oracle policy: 2+ uppercase, 2+ lowercase, 1+ digit, 1+ special character. If a password contains `@`, enter it at the prompt rather than in a connect string.
+> Passwords must satisfy the OCI DB System password policy: 2+ uppercase, 2+ lowercase, 2+ digits and **2+ special characters from `_`, `#`, `-`** (otherwise `ORA-28003` / `ORA-20000`). If a password contains `@`, enter it at the prompt rather than in a connect string.
 
 Now get the **XStream service name** for the connector:
 
 ```bash
 sqlplus -s -L "$SYS" <<< "select distinct network_name from gv\$services where name like '%XOUT%';"
 ```
+
+The service name's owner part depends on who ran `06`: run as `c##xstrmadmin` (as above) it looks like `SYS$C##XSTRMADMIN.Q$_XOUT_1.0.<DB_NAME>.<domain>`; older examples in this repo show `SYS$SYS.Q$_XOUT_…` because `06` was run as SYS there. Use whatever the query returns.
+
+> **Automating these scripts?** `01`, `04` and `19` prompt with `ACCEPT`, which SQL*Plus doesn't read from piped input. Either run them interactively, or replace each `ACCEPT <var> …` line with `DEFINE <var> = "<value>"` before feeding the script to SQL*Plus (the reference run used a small wrapper that did this and masked secrets in the output).
 
 ✅ **Checkpoint:** `08` shows outbound `XOUT` with connect user `C##CFLTUSER`, capture `CONFLUENT_XOUT1` is ENABLED, and you have the `SYS$SYS.Q$_XOUT_...` service name. Optionally run [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql) to see which instance runs XStream.
 

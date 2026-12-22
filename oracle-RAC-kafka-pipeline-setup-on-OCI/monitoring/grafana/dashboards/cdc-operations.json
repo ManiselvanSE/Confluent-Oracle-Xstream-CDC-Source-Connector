@@ -680,8 +680,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "cdc:oracle_capture_rate:1m",
-          "legendFormat": "1 Oracle capture (redo mined)",
+          "expr": "cdc:oracle_enqueue_rate:1m",
+          "legendFormat": "1 Oracle capture (changes for the connector)",
           "refId": "A"
         },
         {
@@ -737,6 +737,15 @@
           "expr": "sum(cdc:jdbc_sink_write_rate)",
           "legendFormat": "5b Applied to PostgreSQL (JDBC sink)",
           "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cdc:oracle_capture_rate:1m",
+          "legendFormat": "0 Redo changes scanned (all tables)",
+          "refId": "H"
         }
       ],
       "options": {
@@ -1303,8 +1312,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "cdc:oracle_capture_rate:1m",
-          "legendFormat": "Oracle capture",
+          "expr": "cdc:oracle_enqueue_rate:1m",
+          "legendFormat": "Oracle capture (for the connector)",
           "refId": "A"
         },
         {

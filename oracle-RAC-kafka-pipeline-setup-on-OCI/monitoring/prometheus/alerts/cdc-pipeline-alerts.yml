@@ -27,12 +27,13 @@ groups:
           runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectornotrunning"
 
       - alert: CDCConnectorStalled
-        expr: cdc:oracle_capture_rate:1m > 0 and on() (sum(cdc:connector_write_rate) or vector(0)) == 0
+        # > 1/s: a real RAC enqueues a small background trickle (~2/min measured) that never becomes Kafka records
+        expr: cdc:oracle_enqueue_rate:1m > 1 and on() (sum(cdc:connector_write_rate) or vector(0)) == 0
         for: 5m
         labels: {severity: critical, layer: connector}
         annotations:
           summary: "Oracle is capturing changes but the connector writes nothing to Kafka"
-          description: "Capture rate {{ $value | humanize }}/s with zero connector writes for 5m: the connector is stuck or detached."
+          description: "Oracle enqueues {{ $value | humanize }} changes/s for the connector, but the connector wrote nothing for 5m: it is stuck or detached."
           runbook: "monitoring/docs/OPERATIONAL-MONITORING.md#cdcconnectorstalled"
 
       - alert: CDCConnectorRecordErrors
