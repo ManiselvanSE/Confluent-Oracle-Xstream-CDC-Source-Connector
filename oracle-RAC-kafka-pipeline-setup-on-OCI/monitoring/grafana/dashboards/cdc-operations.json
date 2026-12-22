@@ -1299,7 +1299,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "During failover both drop; capture recovers on the new instance first, then the connector reconnects through SCAN.",
+      "description": "During failover both drop. After a planned move, capture restarts on the new owner and the connector re-attaches through SCAN on its own; after an instance crash this may need the runbook (start apply, move queue ownership, restart the connector task).",
       "gridPos": {
         "h": 8,
         "w": 12,

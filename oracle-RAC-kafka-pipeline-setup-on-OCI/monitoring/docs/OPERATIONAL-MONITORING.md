@@ -117,7 +117,7 @@ Example SLO: *95% of changes land in the target within 30 seconds.* Alert `CDCEn
 4. The connector reconnects through SCAN and its throughput recovers. `Connector` returns to YES.
 5. End-to-end latency spikes briefly, then returns to normal as the backlog drains.
 
-If step 4 doesn't happen within a few minutes, `XStreamOutboundNotAttached` or `CDCConnectorStalled` fires. Prove all of this with the scenarios in [RAC-FAILOVER-LAB.md](../../docs/RAC-FAILOVER-LAB.md).
+This is what a **planned** relocation looked like in the reference run (fully automatic). After an **unplanned** instance crash, steps 3–4 did not happen on their own: capture stayed down and the connector task FAILED until an operator followed the [`XStreamCaptureNotRunning`](#xstreamcapturenotrunning) runbook (start apply, move queue ownership, restart the task). If step 4 doesn't happen within a few minutes, `XStreamOutboundNotAttached`, `XStreamCaptureNotRunning` or `CDCConnectorTaskFailed` fires. Prove all of this with the scenarios in [RAC-FAILOVER-LAB.md](../../docs/RAC-FAILOVER-LAB.md).
 
 ### O5. Connector failure and stall detection
 

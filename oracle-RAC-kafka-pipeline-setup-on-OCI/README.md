@@ -2,7 +2,7 @@
 
 A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent Oracle XStream CDC Connector**, streaming changes from **Oracle RAC on OCI DB System** to **Apache Kafka**. All infrastructure runs on **Oracle Cloud Infrastructure (OCI)**.
 
-**What this demonstrates:** Oracle RAC change capture with XStream Out, Kafka Connect on a multi-broker Kafka cluster, RAC failover without data loss, an idempotent downstream consumer, and optional monitoring and load testing on OCI. This project is a reproducible technical lab and architecture reference. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
+**What this demonstrates:** Oracle RAC change capture with XStream Out, Kafka Connect on a multi-broker Kafka cluster, RAC failover with zero data loss (including what needs operator action), an idempotent downstream consumer, and optional monitoring and load testing on OCI. This project is a reproducible technical lab and architecture reference. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
 
 **Want to spin up the lab yourself?** Follow **[Getting Started](docs/GETTING-STARTED.md)**: prerequisites, components, and step-by-step setup from an empty OCI compartment to a working pipeline, then what to explore and how to tear it down.
 
@@ -31,7 +31,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 - [Troubleshooting](#troubleshooting)
 - [Prerequisites](#prerequisites)
 - [License](#license)
-- [About the Screenshot](#about-the-screenshot)
+- [About the Kafka Overview screenshot](#about-the-kafka-overview-screenshot)
 - [References](#references)
 
 ---
@@ -40,7 +40,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 
 | # | Use case | What you do | Main assets | Outcome |
 |---|----------|-------------|-------------|---------|
-| 1 | **Prepare Oracle RAC for CDC** | Enable ARCHIVELOG, XStream and supplemental logging; create XStream users and the outbound server | [`oracle-database/01–06`](oracle-database/README.md) | A RAC database ready to stream changes, with least-privilege users |
+| 1 | **Prepare Oracle RAC for CDC** | Check ARCHIVELOG (on by default on OCI), enable XStream and supplemental logging, create XStream users and the outbound server | [`oracle-database/01–06`](oracle-database/README.md) | A RAC database ready to stream changes, with least-privilege users |
 | 2 | **Stream changes into Kafka** | Run a 3-broker KRaft cluster and Kafka Connect with the Oracle XStream CDC connector on an OCI VM | [`docker/`](docker/README.md), [`xstream-connector/`](xstream-connector/README.md) | Initial snapshot, then live insert/update/delete events in `racdb.ORDERMGMT.*` topics |
 | 3 | **Live end-to-end demo** | Insert, update and delete a row in Oracle and watch the events arrive in Kafka | [Getting Started › Phase 6](docs/GETTING-STARTED.md#phase-6-verify-end-to-end), [Demo section](#demo-end-to-end-flow) | A 10-minute customer demo |
 | 4 | **Onboard new tables** | Add a table to the capture/outbound rules and to the connector without rebuilding | [`11-add-table-to-cdc.sql`](oracle-database/11-add-table-to-cdc.sql) | Repeatable runbook for extending CDC scope |
@@ -78,10 +78,10 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 │                                                                                      │
 │  Instance 1 (XStream queue owner)          Instance 2                                │
 │  - redo thread 1                           - redo thread 2                           │
-│  - capture CONFLUENT_XOUT1: mines redo     - standby for XStream: takes over         │
-│    from ALL threads                          queue ownership on failover             │
-│  - outbound server XOUT                    - serves application sessions             │
-│  - queue service SYS$SYS.Q$_XOUT_n...                                                │
+│  - capture CONFLUENT_XOUT1: mines redo     - standby for XStream: planned moves      │
+│    from ALL threads                          are automatic; after a crash an         │
+│  - outbound server XOUT                      operator moves ownership (runbook)      │
+│  - queue service SYS$<owner>.Q$_XOUT_n...  - serves application sessions             │
 │                                                                                      │
 │  SCAN listener racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521                          │
 │  (routes the XStream service to whichever instance owns the queue)                   │
@@ -109,12 +109,12 @@ Admin workstation --SSH 22 (Bastion if the VM is private)--> Connector VM
 Grafana 3000, Prometheus 9090, Connect REST 8083: reach them through an SSH tunnel
 
 Data flow: DML on any RAC instance -> redo (per-instance thread) -> capture on the queue-owner
-instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON) -> consumers
+instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON or Avro) -> consumers
 ```
 
 **Key points**
 
-- **RAC-aware capture:** one capture process on the queue-owner instance mines redo from *every* RAC thread. If that instance fails, queue ownership, capture, the outbound server and the `SYS$SYS.Q$_XOUT_*` service move to a surviving instance. The connector reconnects through SCAN. See the [RAC failover lab](docs/RAC-FAILOVER-LAB.md).
+- **RAC-aware capture:** one capture process on the queue-owner instance mines redo from *every* RAC thread. A **planned** move of queue ownership restarts capture, the outbound server and the `SYS$<owner>.Q$_XOUT_*` service on the new instance within seconds, and the connector re-attaches through SCAN on its own. After an **unplanned** instance crash the reference run needed three operator steps (start apply, move ownership, restart the connector task), with **zero data lost**. See the [RAC failover lab](docs/RAC-FAILOVER-LAB.md#scenario-b-unplanned-failure-abort-the-owning-instance).
 - **Connection direction:** the connector VM opens the connection to SCAN on 1521. Oracle never connects out to the VM.
 - **High availability:** source (RAC) and transport (3 brokers, RF 3) are highly available. Kafka Connect is a **single worker** in this lab; run 2+ workers in production.
 - **Network exposure:** Kafka advertises `localhost:9092` and every endpoint is unauthenticated PLAINTEXT, so only processes on the VM can use Kafka. Before serving consumers on other hosts, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#network-components).
@@ -128,8 +128,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 | Item | Value |
 |------|-------|
 | **Cloud provider** | Oracle Cloud Infrastructure (OCI) |
-| **Oracle RAC** | OCI DB System (Managed); 19c or 21c |
-| **Connector VM** | OCI Compute; Oracle Linux 9; VM.Standard.E4.Flex (4 OCPUs, 16 GB) |
+| **Oracle RAC** | OCI Base Database Service VM DB System, 2-node RAC, Enterprise Edition Extreme Performance; validated on 19c (19.33) |
+| **Connector VM** | OCI Compute, Oracle Linux 9, 4 OCPU / **32 GB** (reference run; 16 GB is enough without monitoring and downstream) |
 | **Kafka** | Apache Kafka 3.9 (Confluent Platform 7.9) on Docker |
 
 **Provisioning guides:**
@@ -147,20 +147,20 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 
 | Step | Action |
 |------|--------|
-| A1 | Run `oracle-database/01` → `06` in order, **including `04b-grant-ordermgmt-select.sql`**. Scripts 01 and 04 prompt for the new users' passwords. See [Script Execution Order](#script-execution-order). |
-| A2 | Get the XStream service name for the connector: `SELECT network_name FROM gv$services WHERE name LIKE '%XOUT%';` |
+| A1 | Run the scripts in `oracle-database/` in this order: **01 → 02 → 03 → 04 → 04b → 05 → 12 → 06**, then **08** to verify (`06` as `c##xstrmadmin`, the others as SYSDBA). 01 and 04 prompt for passwords: OCI requires 2+ digits and 2+ special characters (`_ # -`). See [Script Execution Order](#script-execution-order). |
+| A2 | Get the XStream service name for the connector: `SELECT DISTINCT network_name FROM gv$services WHERE name LIKE '%XOUT%';` (looks like `SYS$C##XSTRMADMIN.Q$_XOUT_1…`) |
 
 **B. Connector VM** (OCI Compute, Oracle Linux 9)
 
 | Step | Action |
 |------|--------|
-| B1 | SSH to the VM: `ssh -i key.pem opc@<vm-ip>`, then `sudo dnf install -y git jq` |
+| B1 | SSH to the VM (`ssh -i key.pem opc@<vm-ip>`, or through OCI Bastion for a private VM), then `sudo dnf install -y git jq unzip libaio libnsl` (`libnsl` is needed by SQL*Plus on OL9). If the boot volume is larger than the root filesystem: `sudo /usr/libexec/oci-growfs -y` |
 | B2 | Get the project: `git clone --depth 1 https://github.com/ManiselvanSE/Confluent-Oracle-Xstream-CDC-Source-Connector.git && cp -r Confluent-Oracle-Xstream-CDC-Source-Connector/oracle-RAC-kafka-pipeline-setup-on-OCI ~/ && cd ~/oracle-RAC-kafka-pipeline-setup-on-OCI` (or `scp -r` the folder from your workstation) |
 | B3 | Install Docker: `sudo ./docker/scripts/install-docker.sh` (log out and back in so `opc` can use Docker) |
 | B4 | Install [Oracle Instant Client](https://www.oracle.com/database/technologies/instant-client/linux-x86-64-downloads.html) 19c (Basic + SQL*Plus), e.g. to `/opt/oracle/instantclient/instantclient_19_30`. The connector uses its OCI driver. |
 | B5 | Configure: `cp docker/.env.example docker/.env` and set `ORACLE_INSTANTCLIENT_PATH` |
-| B6 | Connector config: `cp xstream-connector/oracle-xstream-rac-docker.json.example xstream-connector/oracle-xstream-rac-docker.json`, then edit it (git-ignored): `database.hostname` (SCAN), `database.service.name` (from A2, escape `$` as `\\$`), `database.password` (c##cfltuser) |
-| B7 | Start: `./docker/scripts/start-docker-cluster.sh` (or `start-docker-cluster-with-monitoring.sh` for Prometheus/Grafana) |
+| B6 | Connector config: `cp xstream-connector/oracle-xstream-rac-docker.json.example xstream-connector/oracle-xstream-rac-docker.json`, then edit it (git-ignored): `database.hostname` (SCAN), `database.dbname` (your CDB name, e.g. from `SELECT name FROM v$database`), `database.service.name` (from A2, escape `$` as `\\$`), `database.password` (c##cfltuser) |
+| B7 | Start: `./docker/scripts/start-docker-cluster-with-monitoring.sh` (what the reference run used; `start-docker-cluster.sh` starts without Prometheus/Grafana) |
 | B8 | Pre-create topics: `./docker/scripts/precreate-topics.sh` |
 | B9 | Deploy the connector: `./docker/scripts/deploy-connector.sh` |
 | B10 | Verify: `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status \| jq .`, then run the [end-to-end demo](#demo-end-to-end-flow) |
@@ -178,10 +178,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 
 ### Demo Flow (5 steps)
 
-1. **Oracle** – Run SQL scripts 01→06 in `oracle-database/` to enable XStream and create outbound server  
-2. **VM** – Install Docker, extract Oracle Instant Client to `/opt/oracle/instantclient/instantclient_19_30`  
+1. **Oracle** – Run the scripts in `oracle-database/` (01 → 02 → 03 → 04 → 04b → 05 → 12 → 06) to enable XStream and create the outbound server  
+2. **VM** – Install `libnsl` and Docker, extract Oracle Instant Client to `/opt/oracle/instantclient/instantclient_19_30`  
 3. **Connector** – Copy `xstream-connector/oracle-xstream-rac-docker.json.example` to `oracle-xstream-rac-docker.json` (git-ignored) and set credentials  
-4. **Start** – Run `./docker/scripts/start-docker-cluster.sh`, `precreate-topics.sh`, `deploy-connector.sh`  
+4. **Start** – Run `./docker/scripts/start-docker-cluster-with-monitoring.sh`, `precreate-topics.sh`, `deploy-connector.sh`  
 5. **Verify** – Insert into `ORDERMGMT.MTX_TRANSACTION_ITEMS`, consume from Kafka topic `racdb.ORDERMGMT.MTX_TRANSACTION_ITEMS`
 
 ---
@@ -226,10 +226,9 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 
 Before configuring the connector, verify Oracle RAC is healthy: both instances open (`srvctl status database -db <db_unique_name>`, or the `gv$instance` check in [Getting Started › 3.4](docs/GETTING-STARTED.md#34-test-connectivity-to-rac-once-phase-2-is-done)) and XStream placement as expected ([`17-rac-xstream-placement.sql`](oracle-database/17-rac-xstream-placement.sql)).
 
-**RAC status (run as `grid` on RAC node):**
+**RAC status (on a DB node, as `oracle`):**
 ```bash
-# Script: https://github.com/guestart/Linux-Shell-Scripts/blob/master/check_rac_res/check_rac_res_status.sh
-./check_rac_res_status.sh
+srvctl status database -db <db_unique_name> -verbose    # both instances running, services online
 ```
 
 **Connector status:**
@@ -253,7 +252,7 @@ Run the SQL scripts in [oracle-database/](oracle-database/) in this order: **01 
 
 | Requirement | Check |
 |-------------|-------|
-| Oracle 19c/21c Enterprise/Standard | `SELECT * FROM v$version;` |
+| Oracle 19c/21c Enterprise Edition (RAC on OCI Base Database Service needs Extreme Performance) | `SELECT banner_full FROM v$version;` |
 | ARCHIVELOG mode | `SELECT LOG_MODE FROM V$DATABASE;` |
 | XStream enabled | `SELECT VALUE FROM V$PARAMETER WHERE NAME = 'enable_goldengate_replication';` |
 
@@ -312,16 +311,16 @@ The main reason to run CDC on RAC is that it survives instance loss. [docs/RAC-F
 | Scenario | Failure | What it proves |
 |----------|---------|----------------|
 | A | Planned queue relocation (`DBMS_AQADM.ALTER_QUEUE_TABLE`) | Controlled switchover for maintenance |
-| B | `srvctl stop instance -stopoption abort` on the XStream instance | Capture and outbound move to the survivor; connector reconnects through SCAN |
+| B | `srvctl stop instance -stopoption abort -force` on the XStream instance | Zero data loss even after a long capture outage; recovery needed operator steps in the reference run (runbook included) |
 | C | Stop one Kafka broker | RF=3 transport keeps working |
 | D | Restart Kafka Connect | Resume from stored offsets, no re-snapshot |
 
 ```bash
 ORDMGMT_PWD='<pwd>' ./oracle-database/run-failover-marker-load.sh abort1 3000 100   # load (auto-resumes)
-./docker/scripts/verify-cdc-sequence.sh abort1 3000                                 # gaps / duplicates
+./docker/scripts/verify-cdc-sequence.sh abort1 3000                                 # gaps / duplicates (FORMAT=avro in Avro mode)
 ```
 
-Pass criterion: **zero gaps**. Duplicates are expected with at-least-once delivery.
+Pass criterion: **zero gaps**. Duplicates are possible with at-least-once delivery. Reference results (all four scenarios: 0 gaps, 0 duplicates): [RAC-FAILOVER-LAB.md › Reference results](docs/RAC-FAILOVER-LAB.md#reference-results).
 
 ---
 
@@ -347,9 +346,9 @@ docker exec -i postgres psql -U cdc -d cdc < downstream/sql/explore.sql
 
 ![Oracle XStream CDC - Operations dashboard during load test and failovers](screenshots/grafana-cdc-operations-overview.png)
 
-*Real data from the reference deployment: 200K-row load test, then failover scenarios A (planned relocation), C (broker loss) and D (Connect restart). Times in IST (UTC+5:30).*
+*Real data from the reference deployment: 200K-row load test, then failover scenarios A (planned relocation), C (broker loss) and D (Connect restart). Times in IST (UTC+5:30).* Full dashboard: [load test and A, C, D](screenshots/grafana-cdc-operations-load-and-failovers.png) · [unplanned instance abort (B)](screenshots/grafana-cdc-operations-failover.png).
 
-### Kafka Overview dashboard (reference environment)
+### Kafka Overview dashboard (original lab environment)
 
 ![Oracle XStream CDC - Grafana Kafka Overview](screenshots/grafana-cdc-overview.png)
 
@@ -369,17 +368,14 @@ See [troubleshooting/TROUBLESHOOTING.md](troubleshooting/TROUBLESHOOTING.md).
 | **No suitable driver (OCI)** | LD_LIBRARY_PATH or JARs | Check connect-entrypoint.sh, Instant Client mount |
 | **Connector FAILED** | DB connectivity, user, service | Inspect `trace` in status response |
 | **Connection to node 1/3** | Wrong bootstrap | Use `kafka1:29092,kafka2:29092,kafka3:29092` (not localhost) |
+| **ORA-20000 / ORA-28003** when creating users | OCI password policy | 2+ uppercase, 2+ lowercase, 2+ digits, 2+ special (`_ # -`) |
+| **libnsl.so.1: cannot open shared object** | SQL*Plus on OL9 | `sudo dnf install -y libnsl` |
+| **Connector FAILED with OCI-03113** after an instance crash | XStream instance lost | Runbook: [`XStreamCaptureNotRunning`](monitoring/docs/OPERATIONAL-MONITORING.md#xstreamcapturenotrunning) (start apply, move queue ownership, restart task) |
+| **CRS-2974** from `srvctl stop instance` | PDB service runs on it | Add `-force` |
 
 ### RAC Validation
 
-To verify RAC cluster health (run as `grid` user on a RAC node):
-
-```bash
-# Use script from: https://github.com/guestart/Linux-Shell-Scripts/blob/master/check_rac_res/check_rac_res_status.sh
-./check_rac_res_status.sh
-```
-
-**Expected output:** Node list, ASM UP, diskgroups MOUNTED, VIP/SCAN/Listener RUNNING. If any component shows DOWN, fix RAC before proceeding.
+On a DB node, as `oracle`: `srvctl status database -db <db_unique_name> -verbose` should show every instance running with its services online. Where XStream runs: [`17-rac-xstream-placement.sql`](oracle-database/17-rac-xstream-placement.sql). If an instance is down, fix RAC before proceeding.
 
 ### Status Commands
 
@@ -405,7 +401,7 @@ docker exec kafka2 kafka-topics --bootstrap-server kafka1:29092,kafka2:29092,kaf
 | OCI tenancy | Compute + DB System access |
 | Oracle RAC | OCI Base Database Service, 2-node RAC, 19c/21c, Enterprise Edition Extreme Performance, ARCHIVELOG |
 | XStream enabled | `SELECT VALUE FROM V$PARAMETER WHERE NAME='enable_goldengate_replication'` = TRUE |
-| Connector VM | Oracle Linux 9, 4+ OCPUs, 16+ GB RAM |
+| Connector VM | Oracle Linux 9, 4 OCPU / 32 GB recommended (16 GB minimum without monitoring/downstream); packages `git jq unzip libaio libnsl` |
 | Docker + Compose | `docker --version`, `docker compose version` |
 | Oracle Instant Client | Basic + SQL*Plus at path in `docker/.env` |
 | Network | VM can reach RAC SCAN on port 1521 |
@@ -423,15 +419,15 @@ This project is licensed under the [MIT License](../LICENSE) of the parent repos
 
 ---
 
-## About the Screenshot
+## About the Kafka Overview screenshot
 
-The screenshot above shows the **Oracle XStream CDC – Kafka Overview** Grafana dashboard in action. It captures real-time performance metrics for the CDC pipeline streaming changes from Oracle RAC to Kafka.
+The [Kafka Overview screenshot](#kafka-overview-dashboard-original-lab-environment) comes from the original lab environment (before the reference deployment) and shows the **Oracle XStream CDC – Kafka Overview** Grafana dashboard. It captures real-time performance metrics for the CDC pipeline streaming changes from Oracle RAC to Kafka.
 
 **What it shows:** Time-series panels for system health (kafka-exporter, Prometheus, schema-registry), topic partitions, Kafka throughput (messages/sec), Oracle XStream CDC throughput from RAC, and the Oracle XStream Connector throughput (records/sec). The synchronized spikes around 22:30 demonstrate successful end-to-end flow after a heavy-load insert test.
 
 **Key features visible:**
 - **Kafka Throughput** and **Oracle XStream CDC Throughput** show message rate into CDC topics.
-- **Oracle XStream Connector Throughput** shows records/sec (validated **>10K records/sec** on 500K-row load with optimizations).
+- **Oracle XStream Connector Throughput** shows records/sec (>10K records/sec on a 500K-row load in that environment; the reference deployment measured ~15K changes/s end to end, see [reference results](docs/REFERENCE-DEPLOYMENT.md#throughput)).
 - **Topic Partitions** and **Connector Rate (current)** panels help monitor steady-state vs. burst activity.
 
 **Context:** This dashboard is part of the optional monitoring stack (see [monitoring/README.md](monitoring/README.md)). Run the heavy-load script (`oracle-database/run-generate-heavy-cdc-load.sh 500000`) to generate throughput spikes. See [docs/PERFORMANCE-OPTIMIZATION.md](docs/PERFORMANCE-OPTIMIZATION.md) for tuning and validated results.

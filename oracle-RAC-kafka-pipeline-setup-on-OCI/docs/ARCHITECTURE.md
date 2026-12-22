@@ -12,10 +12,10 @@
 │                                                                                      │
 │  Instance 1 (XStream queue owner)          Instance 2                                │
 │  - redo thread 1                           - redo thread 2                           │
-│  - capture CONFLUENT_XOUT1: mines redo     - standby for XStream: takes over         │
-│    from ALL threads                          queue ownership on failover             │
-│  - outbound server XOUT                    - serves application sessions             │
-│  - queue service SYS$SYS.Q$_XOUT_n...                                                │
+│  - capture CONFLUENT_XOUT1: mines redo     - standby for XStream: planned moves      │
+│    from ALL threads                          are automatic; after a crash an         │
+│  - outbound server XOUT                      operator moves ownership (runbook)      │
+│  - queue service SYS$<owner>.Q$_XOUT_n...  - serves application sessions             │
 │                                                                                      │
 │  SCAN listener racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521                          │
 │  (routes the XStream service to whichever instance owns the queue)                   │
@@ -43,7 +43,7 @@ Admin workstation --SSH 22 (Bastion if the VM is private)--> Connector VM
 Grafana 3000, Prometheus 9090, Connect REST 8083: reach them through an SSH tunnel
 
 Data flow: DML on any RAC instance -> redo (per-instance thread) -> capture on the queue-owner
-instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON) -> consumers
+instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON or Avro) -> consumers
 ```
 
 ### How XStream runs on RAC
@@ -52,15 +52,15 @@ instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JS
 |---------|--------|
 | **Queue owner** | The XStream queue is owned by one instance at a time (`DBA_QUEUE_TABLES.OWNER_INSTANCE`). Capture `CONFLUENT_XOUT1` and outbound server `XOUT` run there. |
 | **All redo threads** | The single capture process mines redo from every RAC thread, so DML committed on any instance is captured. |
-| **Queue service** | Oracle runs `SYS$SYS.Q$_XOUT_*` only on the owner instance. The connector's `database.service.name` points to it, so SCAN always routes the connector to the right instance. |
-| **Failover** | When the owner instance fails, ownership moves to a surviving instance and capture and outbound restart there. The connector reconnects through SCAN and resumes from its stored offset (at-least-once delivery). Check placement with [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql); prove it with [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md). |
+| **Queue service** | Oracle runs `SYS$<queue_owner>.Q$_XOUT_*` (e.g. `SYS$C##XSTRMADMIN.Q$_XOUT_1…` when 06 runs as `c##xstrmadmin`) only on the owner instance. The connector's `database.service.name` points to it, so SCAN always routes the connector to the right instance. |
+| **Failover** | **Planned** (`DBMS_AQADM.ALTER_QUEUE_TABLE`): capture and outbound restart on the new owner within seconds and the connector re-attaches through SCAN on its own. **Unplanned** (instance crash): in the reference run ownership stayed on the dead instance; recovery took three operator steps (start apply with `09`, move ownership, restart the connector task) with zero data lost. Check placement with [`17-rac-xstream-placement.sql`](../oracle-database/17-rac-xstream-placement.sql); details in [RAC-FAILOVER-LAB.md](RAC-FAILOVER-LAB.md#scenario-b-unplanned-failure-abort-the-owning-instance). |
 
 ### Editable Diagram Description (Lucidchart / Draw.io)
 
 | Component | Type | Location | Notes |
 |-----------|------|----------|-------|
 | **Oracle RAC** | OCI Base Database Service, VM DB System, 2 nodes | VCN, DB subnet | RAC on Base Database Service requires Enterprise Edition Extreme Performance. Exadata Database Service also works. |
-| **RAC instance 1 / 2** | Database instances | DB nodes | One owns the XStream queue (capture + outbound); the other takes over on failover |
+| **RAC instance 1 / 2** | Database instances | DB nodes | One owns the XStream queue (capture + outbound); the other can take ownership (automatic for planned moves, operator step after a crash) |
 | **SCAN listener** | Oracle Grid Infrastructure | DB subnet | Entry point on 1521; routes the XStream queue service to the owner instance |
 | **Connector VM** | OCI Compute (Oracle Linux 9) | VCN, VM subnet | Docker host; Oracle Instant Client mounted into Connect (OCI thick driver) |
 | **Kafka Connect** | Container | Connector VM | Oracle XStream CDC Source connector, plus the optional PostgreSQL JDBC sink; **single worker** (not HA in this lab) |
@@ -81,9 +81,9 @@ instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JS
 |------|-------|
 | **Cloud provider** | Oracle Cloud Infrastructure (OCI) |
 | **Region** | e.g. `ap-mumbai-1`, `us-phoenix-1` (set per deployment) |
-| **Connector VM shape** | VM.Standard.E4.Flex (4 OCPUs, 16 GB) or larger. The monitoring stack gives Connect a 4 GB heap (6 GB limit). |
+| **Connector VM shape** | 4 OCPU / 32 GB (reference run, VM.Optimized3.Flex); 16 GB is enough without monitoring and downstream. The monitoring stack gives Connect a 4 GB heap (6 GB limit). |
 | **VM OS** | Oracle Linux 9 (recommended) or RHEL 9 |
-| **Oracle RAC** | OCI Base Database Service VM DB System, 2-node RAC, 19c or 21c, Enterprise Edition Extreme Performance (reference: VM.Standard.E5.Flex) |
+| **Oracle RAC** | OCI Base Database Service VM DB System, 2-node RAC, 19c or 21c, Enterprise Edition Extreme Performance (reference: VM.Standard.E5.Flex, 19.33) |
 | **Kafka** | Apache Kafka 3.9 (Confluent Platform 7.9) in Docker, KRaft, 3 brokers |
 | **Connector** | Confluent Oracle XStream CDC Source connector, 1 task, JSON output |
 
