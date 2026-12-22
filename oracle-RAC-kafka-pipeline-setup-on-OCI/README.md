@@ -4,7 +4,9 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 
 **What this demonstrates:** Oracle RAC change capture with XStream Out, Kafka Connect on a multi-broker Kafka cluster, RAC failover without data loss, an idempotent downstream consumer, and optional monitoring and load testing on OCI. This project is a reproducible technical lab and architecture reference. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
 
-**New here?** Start with the [Project Guide](PROJECT_GUIDE.md) for a task-oriented documentation map and end-to-end data flow. For deployment, continue with the quick start and detailed guides below.
+**Want to spin up the lab yourself?** Follow **[Getting Started](docs/GETTING-STARTED.md)**: prerequisites, components, and step-by-step setup from an empty OCI compartment to a working pipeline, then what to explore and how to tear it down.
+
+**New here?** The [Project Guide](PROJECT_GUIDE.md) maps all the documentation. The [Quick Start](#quick-start) below is the condensed version for people who already have RAC and a VM.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE)
 
@@ -12,6 +14,7 @@ A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent O
 
 ## Table of Contents
 
+- [Getting Started (spin up the lab)](docs/GETTING-STARTED.md)
 - [Use Cases Covered](#use-cases-covered)
 - [Who This Is For](#who-this-is-for)
 - [Architecture Overview](#architecture-overview)
@@ -138,6 +141,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 
 ## Quick Start
 
+> First time, or starting from an empty OCI compartment? Use **[Getting Started](docs/GETTING-STARTED.md)**. It covers prerequisites, provisioning RAC and the VM, the values to collect, checkpoints and tear-down.
+
 **A. Oracle RAC** (SQL*Plus as SYSDBA against the CDB, from any host with an Oracle client)
 
 | Step | Action |
@@ -161,6 +166,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 | B10 | Verify: `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status \| jq .`, then run the [end-to-end demo](#demo-end-to-end-flow) |
 
 **Detailed guides:**
+- [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) – **Spin up the lab from scratch** (prerequisites, components, phase-by-phase setup, explore, tear down)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) – Architecture diagram, network components
 - [docs/OCI-VM-SETUP.md](docs/OCI-VM-SETUP.md) – VCN, subnet, VM, security rules
 - [docs/IMPLEMENTATION-GUIDE.md](docs/IMPLEMENTATION-GUIDE.md) – **Complete end-to-end implementation guide**
@@ -243,6 +249,7 @@ oracle-RAC-kafka-pipeline-setup-on-OCI/
 │   ├── oci-db-system-info.png         # OCI DB System (redacted)
 │   └── oci-db-system-nodes.png       # OCI RAC nodes (redacted)
 └── docs/
+    ├── GETTING-STARTED.md         # Spin up the lab from scratch
     ├── ARCHITECTURE.md            # Diagram, Environment Overview, network
     ├── OCI-VM-SETUP.md            # VCN, subnet, VM, security rules
     ├── OCI-DB-SYSTEM-SETUP.md     # DB System config reference (masked screenshots)

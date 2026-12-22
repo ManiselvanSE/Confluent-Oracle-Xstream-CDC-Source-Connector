@@ -4,6 +4,7 @@ This repository is a hands-on reference implementation for streaming Oracle RAC 
 
 ## Start here
 
+- [Getting Started](docs/GETTING-STARTED.md): spin up the lab from scratch (prerequisites, components, step-by-step, tear down).
 - [Project README](README.md) — overview, architecture, prerequisites, quick start, demo, and troubleshooting.
 - [Architecture](docs/ARCHITECTURE.md) — components and network flow.
 - [Implementation guide](docs/IMPLEMENTATION-GUIDE.md) — end-to-end setup.

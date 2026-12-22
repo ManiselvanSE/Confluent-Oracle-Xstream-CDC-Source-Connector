@@ -228,7 +228,7 @@ Commit complete.
 
 **Connect as c##xstrmadmin:**
 ```bash
-sqlplus c##xstrmadmin/'<password>'@//racdb-scan.../DB0312... as sysdba
+sqlplus c##xstrmadmin/'<password>'@//racdb-scan.../DB0312...
 ```
 
 ```sql
@@ -935,7 +935,7 @@ SELECT queue_owner, queue_name FROM dba_capture WHERE capture_name = 'CONFLUENT_
 Then add the table to both capture and apply (outbound) rules:
 
 ```sql
--- Connect as: sqlplus c##xstrmadmin/<pwd>@//host:1521/<cdb-service> as sysdba
+-- Connect as: sqlplus c##xstrmadmin/<pwd>@//host:1521/<cdb-service>
 
 -- Replace SCHEMA.TABLE and queue_owner.queue_name with your values
 -- Example: ORDERMGMT.NEW_ORDERS and SYS.SYS_XSTREAM$_XOUT_QUEUE
@@ -1012,7 +1012,7 @@ Use `oracle-database/11-add-table-to-cdc.sql` to add a table to XStream in one g
 
 ```bash
 # From VM or host with SQL*Plus, connect as c##xstrmadmin to CDB
-sqlplus c##xstrmadmin/<pwd>@//racdb-scan...:1521/<cdb-service> as sysdba @11-add-table-to-cdc.sql "ORDERMGMT.NEW_ORDERS"
+sqlplus c##xstrmadmin/<pwd>@//racdb-scan...:1521/<cdb-service> @11-add-table-to-cdc.sql "ORDERMGMT.NEW_ORDERS"
 ```
 
 ---

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Teardown: Drop XStream Outbound Server (capture, apply, queue)
 -- Run as: c##xstrmadmin or SYSDBA - connect to CDB
--- sqlplus c##xstrmadmin/<password>@//<host>:1521/<db-service> as sysdba
+-- sqlplus c##xstrmadmin/<password>@//<host>:1521/<db-service>
 -- =============================================================================
 
 SET SERVEROUTPUT ON

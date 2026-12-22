@@ -4,7 +4,8 @@
 -- Run as XStream admin (c##xstrmadmin) - connect to CDB
 -- =============================================================================
 
--- Connect as: sqlplus c##xstrmadmin/<password>@//<rac-host>:1521/<db-service> as sysdba
+-- Connect as: sqlplus c##xstrmadmin/<password>@//<rac-host>:1521/<db-service>
+-- (c##xstrmadmin is an XStream administrator, not SYSDBA: do not add AS SYSDBA)
 
 DECLARE
   tables  DBMS_UTILITY.UNCL_ARRAY;

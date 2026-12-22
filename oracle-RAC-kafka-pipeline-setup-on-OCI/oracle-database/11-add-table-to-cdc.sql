@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Oracle XStream CDC - Add New Table to Existing Outbound
--- Run as: sqlplus c##xstrmadmin/<pwd>@//host:1521/DB0312... as sysdba @11-add-table-to-cdc.sql "ORDERMGMT.NEW_ORDERS"
+-- Run as: sqlplus c##xstrmadmin/<pwd>@//host:1521/DB0312... @11-add-table-to-cdc.sql "ORDERMGMT.NEW_ORDERS"
 -- =============================================================================
 -- Prerequisites (run as SYSDBA in PDB first):
 --   1. ALTER SESSION SET CONTAINER = XSTRPDB;

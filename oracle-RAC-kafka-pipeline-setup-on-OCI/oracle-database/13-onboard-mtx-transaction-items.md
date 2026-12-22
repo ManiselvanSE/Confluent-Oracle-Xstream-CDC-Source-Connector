@@ -11,7 +11,7 @@ sqlplus sys/<pwd>@//racdb-scan...:1521/<cdb-service> as sysdba @12-create-mtx-tr
 ## Step 2: Add to XStream outbound
 
 ```bash
-sqlplus c##xstrmadmin/<pwd>@//racdb-scan...:1521/<cdb-service> as sysdba @11-add-table-to-cdc.sql "ORDERMGMT.MTX_TRANSACTION_ITEMS"
+sqlplus c##xstrmadmin/<pwd>@//racdb-scan...:1521/<cdb-service> @11-add-table-to-cdc.sql "ORDERMGMT.MTX_TRANSACTION_ITEMS"
 ```
 
 ## Step 3: Update connector and restart (on VM)
