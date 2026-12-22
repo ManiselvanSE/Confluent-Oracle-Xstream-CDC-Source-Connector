@@ -1042,7 +1042,7 @@ sqlplus c##xstrmadmin/<pwd>@//racdb-scan...:1521/<cdb-service> as sysdba @11-add
 |---------|-------|-----|
 | Connector FAILED | `curl .../status` | Inspect `trace` in response; check DB connectivity, user, service name |
 | No topics | Connector running? | Wait for snapshot; verify `table.include.list` matches outbound |
-| Only REGIONS topic | table.include.list format | Run `04b-grant-ordermgmt-select.sql` (see section 1.7a); if still missing, try PDB format `.*\.ORDERMGMT\.(REGIONS|COUNTRIES|...)` |
+| Only REGIONS topic | table.include.list format | Run `04b-grant-ordermgmt-select.sql` (see section 1.7a); if still missing, try PDB format `.*\.ORDERMGMT\.(REGIONS\|COUNTRIES\|...)` |
 | ORA-12514 | Service name | Use `network_name` from `gv$SERVICES` |
 | Permission denied (logs) | Ownership | `sudo chown -R opc:opc /opt/confluent/confluent/logs` |
 | kafka-storage not found | Confluent install | Use full Confluent tar; ensure `bin/kafka-storage` exists |

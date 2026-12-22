@@ -2,7 +2,7 @@
 
 A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent Oracle XStream CDC Connector**, streaming changes from **Oracle RAC on OCI DB System** to **Apache Kafka**. All infrastructure runs on **Oracle Cloud Infrastructure (OCI)**.
 
-**What this demonstrates:** Oracle RAC change capture with XStream Out, Kafka Connect on a multi-broker Kafka cluster, RAC failover without data loss, an idempotent downstream consumer, and optional monitoring and load testing on OCI. This repository is a reproducible technical lab and architecture reference. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
+**What this demonstrates:** Oracle RAC change capture with XStream Out, Kafka Connect on a multi-broker Kafka cluster, RAC failover without data loss, an idempotent downstream consumer, and optional monitoring and load testing on OCI. This project is a reproducible technical lab and architecture reference. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
 
 **New here?** Start with the [Project Guide](PROJECT_GUIDE.md) for a task-oriented documentation map and end-to-end data flow. For deployment, continue with the quick start and detailed guides below.
 
@@ -138,17 +138,27 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules a
 
 ## Quick Start
 
+**A. Oracle RAC** (SQL*Plus as SYSDBA against the CDB, from any host with an Oracle client)
+
 | Step | Action |
 |------|--------|
-| 1 | SSH to VM: `ssh -i key.pem opc@<vm-ip>` |
-| 2 | Get the project on the VM: `git clone --depth 1 https://github.com/ManiselvanSE/Confluent-Oracle-Xstream-CDC-Source-Connector.git && cp -r Confluent-Oracle-Xstream-CDC-Source-Connector/oracle-RAC-kafka-pipeline-setup-on-OCI ~/ && cd ~/oracle-RAC-kafka-pipeline-setup-on-OCI` (or `scp -r` the `oracle-RAC-kafka-pipeline-setup-on-OCI` folder from your workstation) |
-| 3 | Install Docker (if needed): `sudo ./docker/scripts/install-docker.sh` |
-| 4 | Configure: `cp docker/.env.example docker/.env` and set `ORACLE_INSTANTCLIENT_PATH` |
-| 5 | Connector config: `cp xstream-connector/oracle-xstream-rac-docker.json.example xstream-connector/oracle-xstream-rac-docker.json`, then edit it (git-ignored) — set `database.password`, `database.hostname`, `database.service.name` |
-| 6 | Start: `./docker/scripts/start-docker-cluster.sh` |
-| 7 | Pre-create topics: `./docker/scripts/precreate-topics.sh` |
-| 8 | Deploy connector: `./docker/scripts/deploy-connector.sh` |
-| 9 | Verify: `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status | jq .` |
+| A1 | Run `oracle-database/01` → `06` in order, **including `04b-grant-ordermgmt-select.sql`**. Scripts 01 and 04 prompt for the new users' passwords. See [Script Execution Order](#script-execution-order). |
+| A2 | Get the XStream service name for the connector: `SELECT network_name FROM gv$services WHERE name LIKE '%XOUT%';` |
+
+**B. Connector VM** (OCI Compute, Oracle Linux 9)
+
+| Step | Action |
+|------|--------|
+| B1 | SSH to the VM: `ssh -i key.pem opc@<vm-ip>`, then `sudo dnf install -y git jq` |
+| B2 | Get the project: `git clone --depth 1 https://github.com/ManiselvanSE/Confluent-Oracle-Xstream-CDC-Source-Connector.git && cp -r Confluent-Oracle-Xstream-CDC-Source-Connector/oracle-RAC-kafka-pipeline-setup-on-OCI ~/ && cd ~/oracle-RAC-kafka-pipeline-setup-on-OCI` (or `scp -r` the folder from your workstation) |
+| B3 | Install Docker: `sudo ./docker/scripts/install-docker.sh` (log out and back in so `opc` can use Docker) |
+| B4 | Install [Oracle Instant Client](https://www.oracle.com/database/technologies/instant-client/linux-x86-64-downloads.html) 19c (Basic + SQL*Plus), e.g. to `/opt/oracle/instantclient/instantclient_19_30`. The connector uses its OCI driver. |
+| B5 | Configure: `cp docker/.env.example docker/.env` and set `ORACLE_INSTANTCLIENT_PATH` |
+| B6 | Connector config: `cp xstream-connector/oracle-xstream-rac-docker.json.example xstream-connector/oracle-xstream-rac-docker.json`, then edit it (git-ignored): `database.hostname` (SCAN), `database.service.name` (from A2, escape `$` as `\\$`), `database.password` (c##cfltuser) |
+| B7 | Start: `./docker/scripts/start-docker-cluster.sh` (or `start-docker-cluster-with-monitoring.sh` for Prometheus/Grafana) |
+| B8 | Pre-create topics: `./docker/scripts/precreate-topics.sh` |
+| B9 | Deploy the connector: `./docker/scripts/deploy-connector.sh` |
+| B10 | Verify: `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status \| jq .`, then run the [end-to-end demo](#demo-end-to-end-flow) |
 
 **Detailed guides:**
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) – Architecture diagram, network components
@@ -288,7 +298,8 @@ Run the SQL scripts in [oracle-database/](oracle-database/) **in order** (01 →
 | 01 | `01-create-sample-schema.sql` | ORDERMGMT schema and tables |
 | 02 | `02-enable-xstream.sql` | Enable XStream replication |
 | 03 | `03-supplemental-logging.sql` | Supplemental logging |
-| 04 | `04-create-xstream-users.sql` | XStream admin and connect users |
+| 04 | `04-create-xstream-users.sql` | XStream admin and connect users (prompts for passwords) |
+| 04b | `04b-grant-ordermgmt-select.sql` | **Required:** SELECT on ORDERMGMT tables for the connector user (otherwise only some topics appear) |
 | 05 | `05-load-sample-data.sql` | Sample data |
 | 06 | `06-create-outbound-ordermgmt.sql` | XStream Out outbound server |
 | 07–14 | See [oracle-database/README.md](oracle-database/README.md) | Verification, teardown, onboarding |
@@ -420,12 +431,13 @@ docker exec kafka2 kafka-topics --bootstrap-server kafka1:29092,kafka2:29092,kaf
 | Item | Check |
 |------|-------|
 | OCI tenancy | Compute + DB System access |
-| Oracle RAC | OCI DB System, 19c/21c, ARCHIVELOG |
+| Oracle RAC | OCI Base Database Service, 2-node RAC, 19c/21c, Enterprise Edition Extreme Performance, ARCHIVELOG |
 | XStream enabled | `SELECT VALUE FROM V$PARAMETER WHERE NAME='enable_goldengate_replication'` = TRUE |
 | Connector VM | Oracle Linux 9, 4+ OCPUs, 16+ GB RAM |
 | Docker + Compose | `docker --version`, `docker compose version` |
 | Oracle Instant Client | Basic + SQL*Plus at path in `docker/.env` |
 | Network | VM can reach RAC SCAN on port 1521 |
+| Licenses | Oracle GoldenGate license for XStream use (confirm with Oracle); Confluent license for the XStream CDC connector (30-day trial for POCs) |
 
 ---
 

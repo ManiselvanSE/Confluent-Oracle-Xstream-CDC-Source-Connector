@@ -382,8 +382,8 @@ curl -X POST http://localhost:8083/connectors/oracle-xstream-rac-connector/resta
 
 | Check | Command |
 |-------|---------|
-| Container status | `docker ps --format '{{.Names}}: {{.Status}}' | grep -E 'kafka|connect|schema'` |
-| Connector status | `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status | jq .` |
+| Container status | `docker ps --format '{{.Names}}: {{.Status}}' \| grep -E 'kafka\|connect\|schema'` |
+| Connector status | `curl -s http://localhost:8083/connectors/oracle-xstream-rac-connector/status \| jq .` |
 | Connect logs | `docker logs connect --tail 100` |
 | Topic offsets | `docker exec kafka2 kafka-run-class kafka.tools.GetOffsetShell --broker-list kafka1:29092,kafka2:29092,kafka3:29092 --topic racdb.ORDERMGMT.MTX_TRANSACTION_ITEMS` |
 

@@ -7,7 +7,8 @@ SQL scripts for configuring Oracle RAC for XStream CDC. Run **in order** (01 →
 | 01 | `01-create-sample-schema.sql` | ORDERMGMT schema and tables |
 | 02 | `02-enable-xstream.sql` | Enable XStream replication |
 | 03 | `03-supplemental-logging.sql` | Supplemental logging for CDC |
-| 04 | `04-create-xstream-users.sql` | XStream admin and connect users |
+| 04 | `04-create-xstream-users.sql` | XStream admin and connect users (prompts for passwords) |
+| 04b | `04b-grant-ordermgmt-select.sql` | **Required:** SELECT on ORDERMGMT tables for `c##cfltuser` |
 | 05 | `05-load-sample-data.sql` | Sample data for ORDERMGMT |
 | 06 | `06-create-outbound-ordermgmt.sql` | XStream Out outbound server |
 | 07 | `07-produce-orders-procedure.sql` | Test data generation |
