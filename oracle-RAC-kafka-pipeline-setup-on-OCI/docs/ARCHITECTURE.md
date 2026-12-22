@@ -43,7 +43,8 @@ Admin workstation --SSH 22 (Bastion if the VM is private)--> Connector VM
 Grafana 3000, Prometheus 9090, Connect REST 8083: reach them through an SSH tunnel
 
 Data flow: DML on any RAC instance -> redo (per-instance thread) -> capture on the queue-owner
-instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON or Avro) -> consumers
+instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON or Avro)
+-> JDBC sink connector (Avro) or Python consumer (JSON) -> PostgreSQL
 ```
 
 ### How XStream runs on RAC

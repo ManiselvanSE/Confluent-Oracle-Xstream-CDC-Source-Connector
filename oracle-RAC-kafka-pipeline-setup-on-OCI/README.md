@@ -1,8 +1,23 @@
-# Oracle RAC on OCI with Kafka XStream CDC Pipeline
+# Oracle RAC on OCI → Kafka → PostgreSQL: End-to-End XStream CDC Pipeline
 
-A self-managed Oracle CDC (Change Data Capture) pipeline using the **Confluent Oracle XStream CDC Connector**, streaming changes from **Oracle RAC on OCI DB System** to **Apache Kafka**. All infrastructure runs on **Oracle Cloud Infrastructure (OCI)**.
+An end-to-end, self-managed Change Data Capture (CDC) pipeline on **Oracle Cloud Infrastructure (OCI)**. Changes from a 2-node **Oracle RAC** are captured with **XStream Out**, streamed into **Apache Kafka** by the **Confluent Oracle XStream CDC Source Connector**, and applied to **PostgreSQL** by a **JDBC sink connector** (or a small, readable Python consumer). Prometheus and Grafana monitor every hop.
 
-**What this demonstrates:** Oracle RAC change capture with XStream Out, Kafka Connect on a multi-broker Kafka cluster, RAC failover with zero data loss (including what needs operator action), an idempotent downstream consumer, and optional monitoring and load testing on OCI. This project is a reproducible technical lab and architecture reference. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
+```
+Oracle RAC 19c  ──XStream Out──►  Kafka Connect     ──►  Kafka       ──►  Kafka Connect      ──►  PostgreSQL
+(2 nodes, OCI)                    XStream CDC            3 brokers        JDBC sink connector
+                                  source connector       (KRaft)          (or Python consumer)
+
+        Prometheus + Grafana: health, throughput, latency and failover alerts across every hop
+```
+
+**What this demonstrates:**
+- **Capture:** insert, update and delete changes from Oracle RAC with XStream Out (initial snapshot, then streaming)
+- **Stream:** Kafka Connect and a 3-broker Kafka cluster (JSON, or Avro with Schema Registry)
+- **Deliver:** PostgreSQL as typed, upserted tables via the JDBC sink connector, or as current state plus change history via the Python consumer. Both handle deletes and duplicates idempotently
+- **Survive failures:** RAC failover with zero data loss across four scenarios, including what needs operator action
+- **Operate:** Grafana dashboards, Prometheus alerts and runbooks for health, throughput, latency and failover detection
+
+This project is a reproducible technical lab and architecture reference, validated on a real 2-node Oracle RAC 19c on OCI. See [Use Cases Covered](#use-cases-covered) for what you can do with it.
 
 **Want to spin up the lab yourself?** Follow **[Getting Started](docs/GETTING-STARTED.md)**: prerequisites, components, and step-by-step setup from an empty OCI compartment to a working pipeline, then what to explore and how to tear it down.
 
@@ -109,7 +124,8 @@ Admin workstation --SSH 22 (Bastion if the VM is private)--> Connector VM
 Grafana 3000, Prometheus 9090, Connect REST 8083: reach them through an SSH tunnel
 
 Data flow: DML on any RAC instance -> redo (per-instance thread) -> capture on the queue-owner
-instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON or Avro) -> consumers
+instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JSON or Avro)
+-> JDBC sink connector (Avro) or Python consumer (JSON) -> PostgreSQL
 ```
 
 **Key points**
