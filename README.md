@@ -18,6 +18,7 @@ See the [license sizer documentation](CP-oracle-xstream-licensing-calculator/REA
 | [`CP-Oracle-Xstream-Lab-Setup`](CP-Oracle-Xstream-Lab-Setup/) | The Terraform lab: deploy, explore, end-to-end demo |
 | [`Oracle-Xstream-Connector-Sizing-Template`](Oracle-Xstream-Connector-Sizing-Template/) | Excel sizing template: connectors, Streams pool and redo checks per database |
 | [`oracle-RAC-kafka-pipeline-setup-on-OCI`](oracle-RAC-kafka-pipeline-setup-on-OCI/) | Oracle RAC on OCI → Kafka with the XStream CDC connector (self-managed, Docker): RAC setup scripts, failover lab, idempotent PostgreSQL consumer, and Prometheus/Grafana operational monitoring (throughput, latency, failover detection, alert runbooks) |
+| [`Oracle-XStream-CDC-Connector-Node-Implementation`](Oracle-XStream-CDC-Connector-Node-Implementation/) | Runbook: install and deploy the self-managed XStream CDC connector on a Confluent Platform 8 Kafka Connect node (Oracle Enterprise Linux 9): Instant Client, plugin install, connector config, validation and troubleshooting |
 | [`oracle21c`](oracle21c/) | Placeholder, coming soon |
 
 You need your own AWS account and EC2 host (`t3.xlarge`, 100 GB). It is billed while it runs, so
