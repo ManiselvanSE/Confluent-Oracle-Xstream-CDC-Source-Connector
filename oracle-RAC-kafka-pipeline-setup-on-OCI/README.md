@@ -33,6 +33,7 @@ This project is a reproducible technical lab and architecture reference, validat
 - [Use Cases Covered](#use-cases-covered)
 - [Who This Is For](#who-this-is-for)
 - [Architecture Overview](#architecture-overview)
+  - [Why two message formats (JSON and Avro)?](#why-two-message-formats-json-and-avro)
 - [Environment Overview](#environment-overview)
 - [Quick Start](#quick-start)
 - [Project Structure](#project-structure)
@@ -136,6 +137,25 @@ instance -> outbound server XOUT -> connector over SCAN:1521 -> Kafka topics (JS
 - **Network exposure:** Kafka advertises `localhost:9092` and every endpoint is unauthenticated PLAINTEXT, so only processes on the VM can use Kafka. Before serving consumers on other hosts, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#network-components).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for components, network rules and a diagram description you can redraw in Lucidchart or Draw.io.
+
+### Why two message formats (JSON and Avro)?
+
+The lab ships two configurations of the same source connector. They differ only in the Kafka converter, and you run **one at a time**:
+
+| | **JSON mode (default)** | **Avro mode** |
+|---|---|---|
+| Connector config | [`oracle-xstream-rac-docker.json.example`](xstream-connector/oracle-xstream-rac-docker.json.example) | [`oracle-xstream-rac-docker-avro.json.example`](xstream-connector/oracle-xstream-rac-docker-avro.json.example) |
+| Converter | `JsonConverter`, `schemas.enable=false` (schemaless) | `AvroConverter` + Schema Registry |
+| Topics | `racdb.ORDERMGMT.<TABLE>` | `racdb_avro.ORDERMGMT.<TABLE>` |
+| Downstream | Python `cdc-consumer` | Debezium JDBC sink connector |
+
+**Why JSON is the default:** it is the fastest way to learn. Messages are human-readable in `kafka-console-consumer`, no Schema Registry is involved, and the Python consumer can parse them with plain `json`. The demo, the Python consumer and the end-to-end latency panels use JSON mode.
+
+**Why Avro is also included:** schemaless JSON carries no column types, so a sink cannot know that a column is `NUMBER(19)` or `TIMESTAMP`. The JDBC sink connector needs records *with* schemas to create typed PostgreSQL tables, primary keys and upserts. Avro stores each table's schema once in Schema Registry, keeps messages compact and supports controlled schema evolution. This is the format we recommend for production.
+
+**Why not both at the same time:** an XStream outbound server (`XOUT`) serves exactly **one** client, so only one source connector can be attached. The separate `racdb_avro.*` topic prefix keeps the two formats from ever mixing in one topic. Switching modes takes a few commands (stop one connector, start the other); see [downstream/README.md › Option B](downstream/README.md#option-b-jdbc-sink-connector-avro-mode). Both modes were validated end to end on the reference RAC. The four [failover scenarios](docs/RAC-FAILOVER-LAB.md#reference-results) were run in Avro mode with the JDBC sink applying in parallel; failover in JSON mode was not repeated (see [what was not tested](docs/REFERENCE-DEPLOYMENT.md)).
+
+> In production, pick one format (normally Avro or Protobuf with Schema Registry). If you need several formats or many consumers, have them read the same Kafka topics rather than adding outbound servers.
 
 ---
 
@@ -348,7 +368,7 @@ Pass criterion: **zero gaps**. Duplicates are possible with at-least-once delive
 - **JDBC sink connector** (Debezium JDBC sink in the same Connect worker, Avro mode): typed tables per source table, upserts and deletes, tables created automatically. Deploy with `./docker/scripts/deploy-jdbc-sink.sh`.
 - **Python consumer** (JSON mode, default): a small, readable program that maintains a `cdc_current` table and a `cdc_events` change log, showing idempotent writes, SCN ordering and commit-after-write offsets.
 
-An XStream outbound server serves one client, so the source runs in either JSON or Avro mode. See the [comparison](downstream/README.md).
+An XStream outbound server serves one client, so the source runs in either JSON or Avro mode. See [Why two message formats](#why-two-message-formats-json-and-avro) and the [comparison](downstream/README.md).
 
 ```bash
 ./docker/scripts/start-downstream.sh

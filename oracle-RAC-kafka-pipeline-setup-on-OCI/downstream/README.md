@@ -20,7 +20,7 @@ Oracle RAC ─XStream─► Kafka Connect ─► racdb.ORDERMGMT.*      ─► c
                                      ─► racdb_avro.ORDERMGMT.* ─► JDBC sink (Connect) ───┘
 ```
 
-> **Why not both at once?** An XStream outbound server serves **one** client, so only one source connector can run: either the JSON one or the Avro one. The JDBC sink needs records with schemas, which the default schemaless JSON doesn't carry, so the sink path uses Avro, the format recommended for production anyway.
+> **Why not both at once?** An XStream outbound server serves **one** client, so only one source connector can run: either the JSON one or the Avro one. The JDBC sink needs records with schemas, which the default schemaless JSON doesn't carry, so the sink path uses Avro, the format recommended for production anyway. Full rationale: [Why two message formats](../README.md#why-two-message-formats-json-and-avro).
 
 ## Option A: Python consumer (JSON mode)
 
