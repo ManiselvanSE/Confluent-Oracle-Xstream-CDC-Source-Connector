@@ -1,273 +1,374 @@
-# Monitoring and Metrics Visualization
+# Observability Layer: Setup from Scratch
 
-This directory contains the monitoring stack for the Oracle XStream CDC POC.
+How the lab's monitoring is built: how each metric is collected (JMX exporters, Kafka Exporter, the Oracle exporter, consumer metrics), how Prometheus scrapes and evaluates them, and how Grafana is provisioned. It ends with a step-by-step setup, a verification checklist and the pitfalls found on the reference RAC.
 
-**Operations view (throughput, latency, failover, alerts, runbook):** [docs/OPERATIONAL-MONITORING.md](docs/OPERATIONAL-MONITORING.md).
+- **Using** the dashboards and alerts (what to watch, runbooks): [docs/OPERATIONAL-MONITORING.md](docs/OPERATIONAL-MONITORING.md)
+- **This page:** building and wiring the layer itself
 
---- **JMX exporters**, **Prometheus**, **Grafana**, and **Kafka Exporter**. It provides CPU, memory, throughput, latency, and consumer lag visibility with alerting.
-
----
-
-## Table of Contents
-
-1. [Architecture Overview](#1-architecture-overview)
-2. [Port Reference](#2-port-reference)
-3. [Prerequisites](#3-prerequisites)
-4. [Installation and Setup](#4-installation-and-setup)
-5. [Configuration Files](#5-configuration-files)
-6. [Verification Steps](#6-verification-steps)
-7. [Grafana Dashboards](#7-grafana-dashboards)
-8. [Alerting Rules](#8-alerting-rules)
-9. [Troubleshooting](#9-troubleshooting)
+Everything here was deployed and checked on the [reference deployment](../docs/REFERENCE-DEPLOYMENT.md) (2-node RAC 19c on OCI).
 
 ---
 
-## 1. Architecture Overview
+## Contents
+
+1. [End-to-end coverage](#1-end-to-end-coverage)
+2. [Architecture](#2-architecture)
+3. [Components and versions](#3-components-and-versions)
+4. [How metrics are collected](#4-how-metrics-are-collected)
+5. [Prometheus](#5-prometheus)
+6. [Grafana](#6-grafana)
+7. [Step-by-step setup](#7-step-by-step-setup)
+8. [Verification checklist](#8-verification-checklist)
+9. [Ports](#9-ports)
+10. [Pitfalls found on the reference RAC](#10-pitfalls-found-on-the-reference-rac)
+11. [Extending: add a metric, panel or alert](#11-extending-add-a-metric-panel-or-alert)
+12. [Not covered](#12-not-covered)
+
+---
+
+## 1. End-to-end coverage
+
+| Hop | What is measured | Collected by | Key metrics |
+|-----|------------------|--------------|-------------|
+| **Oracle RAC** | Open instances, where XStream runs, capture/outbound state, capture and send latency, streams pool | Oracle Database Observability Exporter + custom SQL ([`oracle-exporter/xstream-metrics.toml`](oracle-exporter/xstream-metrics.toml)) | `oracledb_rac_open_instances`, `oracledb_xstream_queue_owner_instance`, `oracledb_xstream_capture_*`, `oracledb_xstream_outbound_*`, `oracledb_streams_pool_used_bytes` |
+| **XStream source connector** | Task state, poll/write rates, poll batch time, record errors, offset commits | JMX exporter agent in Kafka Connect ([`jmx/kafka-connect.yml`](jmx/kafka-connect.yml)) | `kafka_connect_worker_connector_task_count`, `kafka_connect_source_task_metrics_*`, `kafka_connect_task_error_*`, `kafka_connect_connector_task_*` |
+| **Kafka brokers** | Broker JVM, request/topic metrics | JMX exporter agent in each broker ([`jmx/kafka-broker.yml`](jmx/kafka-broker.yml)) | `kafka_server_*`, `jvm_*` |
+| **Kafka cluster** | Brokers in cluster, topic offsets (throughput), consumer lag, under-replicated partitions | Kafka Exporter | `kafka_brokers`, `kafka_topic_partition_current_offset`, `kafka_consumergroup_lag`, `kafka_topic_partition_under_replicated_partition` |
+| **Schema Registry** | JVM health | JMX exporter agent ([`jmx/schema-registry.yml`](jmx/schema-registry.yml)) | `jvm_*` |
+| **JDBC sink connector** (Avro mode) | Sink read/send rate, put batch time | JMX exporter in Connect (sink-task rules) | `kafka_connect_sink_task_metrics_*` |
+| **Python consumer** (JSON mode) | Apply rate, **end-to-end latency** (Oracle change time → PostgreSQL commit), freshness, liveness | `prometheus_client` in [`cdc_to_postgres.py`](../downstream/consumer/cdc_to_postgres.py) | `cdc_consumer_end_to_end_latency_seconds`, `cdc_consumer_events_total`, `cdc_consumer_last_*` |
+| **Whole pipeline** | Per-hop throughput, latency, health, failover | 21 recording rules (`cdc:*`), 26 alerts | see [OPERATIONAL-MONITORING.md](docs/OPERATIONAL-MONITORING.md) |
+
+Gaps (VM host, PostgreSQL itself, logs, notifications) are listed in [section 12](#12-not-covered).
+
+---
+
+## 2. Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  Oracle XStream CDC POC – Monitoring Stack                                        │
-│                                                                                   │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐               │
-│  │ kafka1      │  │ kafka2      │  │ kafka3      │  │ connect     │               │
-│  │ JMX :9990   │  │ JMX :9990   │  │ JMX :9990   │  │ JMX :9991   │               │
-│  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘               │
-│         │                │                │                │                      │
-│  ┌──────┴──────┐  ┌──────┴──────┐                       │                      │
-│  │ schema-reg  │  │ kafka-       │                       │                      │
-│  │ JMX :9992   │  │ exporter    │                       │                      │
-│  └──────┬──────┘  │ :9308       │                       │                      │
-│         │         └──────┬──────┘                       │                      │
-│         │                │                │                │                      │
-│         └────────────────┴────────────────┴────────────────┘                      │
-│                                    │                                              │
-│                                    ▼                                              │
-│                         ┌─────────────────────┐                                   │
-│                         │ Prometheus :9090    │                                   │
-│                         │ Scrape interval: 15s│                                   │
-│                         └──────────┬──────────┘                                   │
-│                                    │                                              │
-│                                    ▼                                              │
-│                         ┌─────────────────────┐                                   │
-│                         │ Grafana :3000       │                                   │
-│                         │ Dashboards + Alerts│                                   │
-│                         └─────────────────────┘                                   │
-└─────────────────────────────────────────────────────────────────────────────────┘
+ Oracle RAC (2 nodes)                     Connector VM (Docker, one compose project)
+ ┌──────────────────┐   SQL every 30 s   ┌───────────────────────────────────────────────────────────────┐
+ │ gv$ / dba_ views │◄───────────────────│ oracle-exporter :9161   (read-only user c##cdc_monitor)        │
+ └──────────────────┘                    │                                                               │
+                                         │ kafka1/2/3  JMX agent :9990 ─┐                                 │
+                                         │ connect     JMX agent :9991 ─┤                                 │
+                                         │ schema-reg  JMX agent :9992 ─┤      scrape every 15–30 s        │
+                                         │ kafka-exporter      :9308 ───┼──────────► Prometheus :9090      │
+                                         │ cdc-consumer        :8000 ───┤            ├ 21 recording rules │
+                                         │ oracle-exporter     :9161 ───┘            └ 26 alerts          │
+                                         │                                                 │              │
+                                         │                                   Grafana :3000 ◄┘ (provisioned │
+                                         │                                   datasource + 2 dashboards)   │
+                                         └───────────────────────────────────────────────────────────────┘
+                                 Admin workstation ──SSH tunnel──► Grafana / Prometheus (not exposed publicly)
 ```
 
-**Data flow:**
-- JMX exporters run as Java agents inside Kafka, Connect, and Schema Registry.
-- Kafka Exporter scrapes Kafka cluster metadata (topics, consumer lag).
-- Prometheus scrapes all exporters every 15 seconds.
-- Grafana queries Prometheus and displays dashboards.
+All exporters are scraped over the compose network by service name (`kafka1:9990`, `connect:9991`, ...), so nothing needs to be opened in OCI security lists.
 
 ---
 
-## 2. Port Reference
+## 3. Components and versions
 
-| Component        | Service Port | JMX Exporter Port | Host Port (JMX) |
-|-----------------|-------------|-------------------|-----------------|
-| kafka1          | 9092        | 9990              | 9990            |
-| kafka2          | 9094        | 9990              | 9991            |
-| kafka3          | 9095        | 9990              | 9992            |
-| connect         | 8083        | 9991              | 9994            |
-| schema-registry | 8081        | 9992              | 9993            |
-| kafka-exporter  | —           | —                 | 9308            |
-| prometheus      | —           | —                 | 9090            |
-| grafana         | —           | —                 | 3000            |
+| Component | Version (validated) | Defined in | Notes |
+|-----------|--------------------|-----------|-------|
+| Prometheus JMX exporter (Java agent) | 0.20.0 | `docker/Dockerfile.kafka-jmx`, `Dockerfile.schema-registry-jmx`, `Dockerfile.connect` (`ARG JMX_VERSION`) | Downloaded from Maven Central at image build |
+| Kafka Exporter | 1.12.0 (`danielqsj/kafka-exporter:latest` at test time) | `docker/docker-compose.monitoring.yml` | Pin a tag for repeatable builds |
+| Prometheus | 2.47.0 | `docker-compose.monitoring.yml` | Lifecycle API on (`--web.enable-lifecycle`) for reloads |
+| Grafana | 10.4.19 | `docker-compose.monitoring.yml` | Don't use 10.2.0 (Viewers get 403 on provisioned dashboards) |
+| Oracle Database Observability Exporter | 1.5.1 | `docker/docker-compose.oracle-exporter.yml` | Optional; `container-registry.oracle.com/database/observability-exporter` |
+| `prometheus_client` (Python) | 0.21.0 | `downstream/consumer/requirements.txt` | Optional; in the Python consumer |
 
 ---
 
-## 3. Prerequisites
+## 4. How metrics are collected
 
-- Docker and Docker Compose
-- Oracle XStream CDC base stack running (Kafka, Connect, Schema Registry)
-- Network access from Prometheus to all JMX exporter endpoints
+### 4.1 JMX exporter (brokers, Connect, Schema Registry)
+
+The JVM components expose metrics through JMX. The [Prometheus JMX exporter](https://github.com/prometheus/jmx_exporter) runs as a **Java agent inside each JVM** and serves them over HTTP in Prometheus format.
+
+**1. Agent in the image.** Each JMX-enabled image downloads the agent jar at build time:
+
+```dockerfile
+# docker/Dockerfile.kafka-jmx (same pattern in Dockerfile.schema-registry-jmx and Dockerfile.connect)
+FROM confluentinc/cp-kafka:7.9.0
+USER root
+ARG JMX_VERSION=0.20.0
+RUN mkdir -p /opt/jmx-exporter && \
+    curl -sL -o /opt/jmx-exporter/jmx_prometheus_javaagent.jar \
+    "https://repo1.maven.org/maven2/io/prometheus/jmx/jmx_prometheus_javaagent/${JMX_VERSION}/jmx_prometheus_javaagent-${JMX_VERSION}.jar" && \
+    chown -R appuser:appuser /opt/jmx-exporter
+USER appuser
+```
+
+**2. Agent attached to the server process.** The agent is enabled with `-javaagent:<jar>=<port>:<config>`. In `docker-compose.monitoring.yml` the brokers and Schema Registry set it **only for the server process**, by exporting it in the container command:
+
+```yaml
+kafka1:
+  image: kafka-jmx:7.9.0
+  command: ["bash", "-c", "export KAFKA_OPTS='-javaagent:/opt/jmx-exporter/jmx_prometheus_javaagent.jar=9990:/opt/jmx-exporter/kafka-broker.yml'; exec /etc/confluent/docker/run"]
+  volumes:
+    - ../monitoring/jmx/kafka-broker.yml:/opt/jmx-exporter/kafka-broker.yml:ro
+```
+
+> ⚠️ **Don't put the agent in `environment: KAFKA_OPTS`** for brokers. Every Kafka CLI in the container (the healthcheck, `docker exec kafka1 kafka-topics …`) inherits it, tries to open the same port and crashes. On the reference run this made brokers unhealthy and killed kafka1 at startup.
+>
+> **Connect** still sets the agent (plus its 4 GB heap and G1 settings) in `environment: KAFKA_OPTS`. That's fine because the lab never runs Kafka CLIs inside the `connect` container. Run them in `kafka1` instead.
+
+**3. Rule files: which MBeans become which metrics.** Each component mounts a YAML config. The important parts of [`jmx/kafka-connect.yml`](jmx/kafka-connect.yml):
+
+```yaml
+lowercaseOutputName: true          # metric names are lowercased (e.g. jvm_os_processcpuload)
+lowercaseOutputLabelNames: true
+whitelistObjectNames:              # only these MBean domains are read
+  - "kafka.connect:*"
+  - "java.lang:*"
+rules:
+  # task state per connector -> alerts on FAILED tasks
+  - pattern: kafka.connect<type=connect-worker-metrics, connector=(.+)><>connector-(running|failed|paused|unassigned|restarting|destroyed)-task-count
+    name: kafka_connect_worker_connector_task_count
+    labels: {connector: "$1", state: "$2"}
+    type: GAUGE
+```
+
+Rules are matched **top-down** and the first match wins, so specific rules must come before generic ones. The broker config turns `BrokerTopicMetrics`, request and controller MBeans into `kafka_server_*` and friends. The Connect config adds the source-task, sink-task, task-error and offset-commit metrics used by the alerts.
+
+**4. Built-in JVM metrics.** The agent also exports standard JVM metrics without any rule: `jvm_memory_bytes_used{area="heap"}`, `jvm_memory_bytes_max`, `jvm_gc_collection_seconds_*`, `jvm_threads_*`, `process_cpu_seconds_total`. Use these rather than hand-written rules for heap.
+
+Check any endpoint: `curl -s localhost:9990/metrics | grep kafka_server_brokertopicmetrics_messagesin_total | head`.
+
+### 4.2 Kafka Exporter (cluster view)
+
+A standalone container that connects to the brokers as a Kafka client, so it needs no JMX:
+
+```yaml
+kafka-exporter:
+  image: danielqsj/kafka-exporter:latest      # 1.12.0 in the reference run; pin a version
+  command: [--kafka.server=kafka1:29092, --kafka.server=kafka2:29092, --kafka.server=kafka3:29092, --web.listen-address=:9308]
+```
+
+It provides `kafka_brokers`, per-partition offsets (throughput is `rate()` of these), consumer group lag and under-replicated partitions. It caches cluster metadata, so `kafka_brokers` can lag a broker outage by about a minute.
+
+### 4.3 Oracle exporter (RAC and XStream)
+
+Oracle's exporter runs SQL on a schedule and turns result columns into metrics.
+
+1. **A read-only monitoring user** in the CDB root: [`oracle-database/19-create-monitoring-user.sql`](../oracle-database/19-create-monitoring-user.sql) creates `c##cdc_monitor` with `CREATE SESSION`, `SELECT_CATALOG_ROLE` and `CONTAINER_DATA=ALL`.
+2. **Custom queries** in [`oracle-exporter/xstream-metrics.toml`](oracle-exporter/xstream-metrics.toml). Each `[[metric]]` becomes `oracledb_<context>_<column>`:
+
+   ```toml
+   [[metric]]
+   context = "xstream_queue"
+   labels = ["queue_table"]
+   metricsdesc = { owner_instance = "RAC instance number that owns the XStream queue (capture + outbound run here)." }
+   request = '''
+   SELECT qt.owner || '.' || qt.queue_table AS queue_table, qt.owner_instance, ...
+   FROM dba_capture c JOIN dba_queues q ON ... JOIN dba_queue_tables qt ON ...
+   WHERE c.capture_name = 'CONFLUENT_XOUT1'
+   '''
+   ```
+   → `oracledb_xstream_queue_owner_instance{queue_table="…"}`. A change in this value is the failover signal.
+3. **The container** ([`docker/docker-compose.oracle-exporter.yml`](../docker/docker-compose.oracle-exporter.yml)): it reads `ORACLE_MONITOR_PASSWORD` and `ORACLE_MONITOR_CONNECT_STRING` (CDB service through SCAN) from `docker/.env`, mounts the TOML as `CUSTOM_METRICS`, and sets `DATABASE_MAXIDLECONNS`/`MAXOPENCONNS=10`. It's bound to `127.0.0.1:9161`.
+4. Prometheus scrapes it every **30 s**, which is enough for dictionary views.
+
+> No SQL comments inside `request`: the exporter joins lines, so `--` comments out the rest of the query (`ORA-00923`). The exporter's own default metrics (sessions, tablespace, alert log) log occasional errors with this read-only user; the XStream/RAC metrics aren't affected.
+
+### 4.4 Downstream metrics
+
+- **Python consumer** (JSON mode): uses `prometheus_client` and serves `:8000/metrics`. The key metric is `cdc_consumer_end_to_end_latency_seconds`, a histogram of Oracle change time (`source.ts_ms`) → PostgreSQL commit time, computed **after** the database commit. Snapshot records are excluded. The database and VM clocks must be NTP-synchronised.
+- **JDBC sink connector** (Avro mode): no extra exporter. Its `sink-task-metrics` come through the Connect JMX agent (`kafka_connect_sink_task_metrics_sink_record_send_rate`, …).
 
 ---
 
-## 4. Installation and Setup
+## 5. Prometheus
 
-### Step 1: Build JMX-Enabled Images
+Config: [`prometheus/prometheus.yml`](prometheus/prometheus.yml), mounted read-only with the rule files.
 
-From the project root:
-
-```bash
-cd docker
-docker compose -f docker-compose.yml -f docker-compose.monitoring.yml build
+```yaml
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files:
+  - /etc/prometheus/alerts/*.yml          # alerts + recording rules
+scrape_config_files:
+  - /etc/prometheus/scrape.d/*.yml        # optional targets, enabled at runtime
+scrape_configs:
+  - job_name: kafka-broker                # kafka1:9990, kafka2:9990, kafka3:9990
+  - job_name: kafka-connect               # connect:9991
+  - job_name: schema-registry             # schema-registry:9992
+  - job_name: kafka-exporter              # kafka-exporter:9308
+  - job_name: prometheus                  # localhost:9090
 ```
 
-This builds:
-- `kafka-jmx:7.9.0` (Kafka brokers with JMX exporter)
-- `schema-registry-jmx:7.9.0` (Schema Registry with JMX exporter)
-- `docker-connect` (Connect image already includes JMX exporter)
+**Optional targets without false "down" alerts.** The Oracle exporter and the consumer only exist when you start them, so their scrape jobs live in [`prometheus/optional/`](prometheus/optional/). `docker/scripts/enable-prometheus-target.sh <name>` copies a job into `prometheus/scrape.d/` (mode 644, because Prometheus runs as `nobody`) and calls `POST /-/reload`, treating anything other than HTTP 200 as an error. `start-oracle-exporter.sh` and `start-downstream.sh` call it for you.
 
-### Step 2: Start the Stack with Monitoring
+**Rules.**
 
-```bash
-# From project root
-cd docker
-docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
-```
-
-### Step 3: Verify All Services
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.monitoring.yml ps
-```
-
-Expected: `kafka1`, `kafka2`, `kafka3`, `schema-registry`, `connect`, `kafka-exporter`, `prometheus`, `grafana` all running.
-
----
-
-## 5. Configuration Files
-
-| File | Purpose |
+| File | Content |
 |------|---------|
-| `monitoring/jmx/kafka-broker.yml` | JMX Exporter config for Kafka brokers |
-| `monitoring/jmx/kafka-connect.yml` | JMX Exporter config for Kafka Connect |
-| `monitoring/jmx/schema-registry.yml` | JMX Exporter config for Schema Registry |
-| `monitoring/prometheus/prometheus.yml` | Prometheus scrape config and targets |
-| `monitoring/prometheus/alerts/kafka-alerts.yml` | Prometheus alerting rules |
-| `monitoring/grafana/provisioning/datasources/datasources.yml` | Grafana Prometheus datasource |
-| `monitoring/grafana/dashboards/kafka-overview.json` | Kafka overview dashboard |
+| [`alerts/cdc-recording-rules.yml`](prometheus/alerts/cdc-recording-rules.yml) | 21 recording rules: per-hop throughput (`cdc:oracle_enqueue_rate:1m`, `cdc:connector_write_rate`, `cdc:kafka_cdc_messages_in:rate1m`, `cdc:jdbc_sink_write_rate`, …), latency (`cdc:e2e_latency_seconds:p50/p95/p99`, `cdc:oracle_capture_latency_seconds`, …), health (`cdc:connector_tasks_running`, `cdc:xstream_owner_instance`, …) |
+| [`alerts/cdc-pipeline-alerts.yml`](prometheus/alerts/cdc-pipeline-alerts.yml) | 17 pipeline alerts (connector, Oracle/XStream, latency, Kafka), each with `severity`, `layer` and a `runbook` link |
+| [`alerts/kafka-alerts.yml`](prometheus/alerts/kafka-alerts.yml) | 9 infrastructure alerts (targets down, JVM CPU and heap, consumer lag) |
+| [`tests/cdc-alerts.test.yml`](prometheus/tests/cdc-alerts.test.yml) | `promtool` unit tests: failover, instance loss, connector stall, failed task, JVM CPU/heap |
+
+Reload after editing rules or targets: `curl -X POST http://localhost:9090/-/reload` (expects HTTP 200). Data lives in the `prometheus-data` volume (default retention: 15 days).
 
 ---
 
-## 6. Verification Steps
+## 6. Grafana
 
-### 6.1 JMX Exporter Endpoints
+**Provisioned at startup.** Nothing is clicked together by hand:
 
-From the host (replace `localhost` with VM IP if remote):
+| File | What it does |
+|------|--------------|
+| [`grafana/provisioning/datasources/datasources.yml`](grafana/provisioning/datasources/datasources.yml) | Prometheus datasource, `uid: prometheus`, URL `http://prometheus:9090`, default |
+| [`grafana/provisioning/dashboards/dashboards.yml`](grafana/provisioning/dashboards/dashboards.yml) | Loads every JSON in `/var/lib/grafana/dashboards` into the **Oracle XStream CDC** folder, re-reads every 30 s |
+| [`grafana/dashboards/cdc-operations.json`](grafana/dashboards/cdc-operations.json) | **Oracle XStream CDC - Operations**: health, per-hop throughput, latency, RAC/failover, errors, failover annotations |
+| [`grafana/dashboards/kafka-overview.json`](grafana/dashboards/kafka-overview.json) | **Oracle XStream CDC - Kafka Overview**: JVM CPU/heap/threads, targets up, topic and connector throughput, lag |
+
+**Credentials:** user `admin`, password from `GRAFANA_ADMIN_PASSWORD` in `docker/.env` (change it from the default).
+
+**Access** through an SSH tunnel only (port 3000 isn't opened in OCI):
 
 ```bash
-# Kafka broker 1
-curl -s http://localhost:9990/metrics | head -20
-
-# Kafka Connect
-curl -s http://localhost:9994/metrics | head -20
-
-# Schema Registry
-curl -s http://localhost:9993/metrics | head -20
-
-# Kafka Exporter
-curl -s http://localhost:9308/metrics | head -20
+ssh -i <key> -L 3000:localhost:3000 opc@<vm-ip>                 # public VM
+ssh -i <key> -p 2222 -N -L 3000:localhost:3000 opc@localhost    # private VM via the Bastion tunnel
+# then open http://localhost:3000
 ```
 
-### 6.2 Prometheus Targets
-
-1. Open http://localhost:9090/targets (or `http://<vm-ip>:9090/targets`)
-2. All targets should show **UP**:
-   - `prometheus`
-   - `kafka-broker` (3 instances)
-   - `kafka-connect`
-   - `schema-registry`
-   - `kafka-exporter`
-
-### 6.3 Grafana
-
-1. Open http://localhost:3000 (or `http://<vm-ip>:3000`)
-2. Login: `admin` / `admin` (change on first login)
-3. Go to **Dashboards** → **Oracle XStream CDC - Kafka Overview**
-4. Confirm panels show data (CPU, memory, throughput, consumer lag)
+Users with the **Viewer** role can open both dashboards (verified on Grafana 10.4.19). If you upgrade from 10.2.0, recreate the `grafana-data` volume so the dashboard permissions are written correctly.
 
 ---
 
-## Operational Monitoring (throughput, latency, failover, alerting)
+## 7. Step-by-step setup
 
-For the operations view of the pipeline (per-hop throughput, end-to-end latency SLOs, RAC failover detection, connector stall detection, and 17 alerts with runbooks), see **[docs/OPERATIONAL-MONITORING.md](docs/OPERATIONAL-MONITORING.md)**. It adds:
+Prerequisite: the lab's base stack works ([Getting Started](../docs/GETTING-STARTED.md) phases 1–5). Run everything from the lab folder on the connector VM.
 
-- **Oracle XStream CDC - Operations** dashboard (`grafana/dashboards/cdc-operations.json`)
-- Optional Oracle exporter with XStream/RAC metrics (`oracle-exporter/xstream-metrics.toml`, `./docker/scripts/start-oracle-exporter.sh`)
-- Recording rules and alerts (`prometheus/alerts/cdc-*.yml`) with `promtool` unit tests (`prometheus/tests/`)
-
-## 7. Grafana Dashboards
-
-### Oracle XStream CDC - Kafka Overview
-
-Panels include:
-- **Oracle XStream CDC Throughput** – Messages/sec from RAC into CDC topics (requires JMX on Kafka)
-- **Oracle XStream Connector Throughput** – Records/sec written by the connector (requires JMX on Connect)
-- **CPU Usage (JVM Process)** – Kafka, Connect, Schema Registry
-- **JVM Heap Memory Used** – Memory usage per component
-- **Targets Up** – Health of all scrape targets
-- **JVM Thread Count** – Thread usage
-- **Consumer Group Lag** – From Kafka Exporter
-- **Topic Partitions** – Partition count per topic
-- **Kafka Throughput** – Messages in per minute
-- **Kafka Bytes In** – Total bytes ingested
-
-### Adding Grafana Alerts
-
-1. Edit a panel → **Alert** tab
-2. Create alert rule with condition (e.g., `jvm_memory_bytes_used{area="heap"} / jvm_memory_bytes_max{area="heap"} > 0.9`)
-3. Configure notification channel (email, Slack, etc.)
-
----
-
-## 8. Alerting Rules
-
-Prometheus alert rules are in `monitoring/prometheus/alerts/kafka-alerts.yml`:
-
-| Alert | Condition | Severity |
-|-------|-----------|----------|
-| KafkaBrokerDown | `up{job="kafka-broker"} == 0` for 1m | critical |
-| KafkaBrokerHighCPU | `jvm_os_processcpuload > 0.9` for 5m | warning |
-| KafkaBrokerHighMemory | Heap usage > 90% for 5m | warning |
-| KafkaConnectDown | `up{job="kafka-connect"} == 0` for 1m | critical |
-| KafkaConnectHighCPU | CPU > 90% for 5m | warning |
-| KafkaConnectHighMemory | Heap > 90% for 5m | warning |
-| SchemaRegistryDown | `up{job="schema-registry"} == 0` for 1m | critical |
-| KafkaExporterDown | `up{job="kafka-exporter"} == 0` for 1m | warning |
-| KafkaConsumerLagHigh | `kafka_consumergroup_lag > 10000` for 10m | warning |
-
-To add Alertmanager for notifications, configure `alerting.alertmanagers` in `prometheus.yml`.
-
----
-
-## CDC Throughput Metrics
-
-To see **how much throughput the Oracle XStream CDC connector processes** from the RAC database:
-
-- **Topic-level:** `sum(rate(kafka_server_brokertopicmetrics_messagesin_total{topic=~"racdb.*"}[5m]))` – messages/sec into CDC topics
-- **Connector-level:** `kafka_connect_source_task_metrics_source_record_write_rate{connector="oracle-xstream-rac-connector"}` – records/sec written by the connector
-
-Both require JMX exporters (use `docker-compose.monitoring.yml`). See [OPERATIONAL-MONITORING.md › Throughput per hop](docs/OPERATIONAL-MONITORING.md#o2-throughput-per-hop-and-bottleneck-finding) for the per-hop view.
-
----
-
-## 9. Troubleshooting
-
-### JMX Exporter Not Exposing Metrics
-
-- Ensure the Java agent JAR is present and the config path is correct.
-- Check container logs: `docker logs kafka1` (or connect, schema-registry).
-- Verify port is exposed: `docker port kafka1`.
-
-### Prometheus Targets Down
-
-- Ensure all containers are on the same Docker network.
-- From Prometheus container: `docker exec prometheus wget -qO- http://kafka1:9990/metrics | head -5`.
-
-### Grafana "No Data"
-
-- Confirm Prometheus datasource is configured and working (Explore → run a query like `up`).
-- Check time range in the dashboard.
-- Verify metric names match (JMX exporter output may vary by Kafka version).
-
-### High Memory Alerts
-
-- Tune JVM heap for Kafka/Connect (`KAFKA_HEAP_OPTS`, `CONNECT_HEAP_OPTS`).
-- Review connector task count and parallelism.
-
----
-
-## Optional: Download JMX Agent Manually
-
-If you need the JMX agent JAR outside Docker (e.g., for bare-metal):
+**Step 1: settings in `docker/.env`**
 
 ```bash
-./monitoring/scripts/download-jmx-agent.sh
+GRAFANA_ADMIN_PASSWORD=<choose-one>
+# optional Oracle exporter (step 5)
+ORACLE_MONITOR_PASSWORD=<c##cdc_monitor password>
+ORACLE_MONITOR_CONNECT_STRING=racdb-scan.<subnet>.<vcn>.oraclevcn.com:1521/<cdb-service>
 ```
 
-The JAR is saved to `monitoring/agents/jmx_prometheus_javaagent-0.20.0.jar`.
+**Step 2: build and start with monitoring.** This builds the JMX-enabled images (`kafka-jmx`, `schema-registry-jmx`, `connect`) and starts brokers, Connect, Schema Registry, Kafka Exporter, Prometheus and Grafana:
+
+```bash
+./docker/scripts/start-docker-cluster-with-monitoring.sh
+```
+
+**Step 3: check every exporter answers.**
+
+```bash
+for p in 9990 9991 9992 9993 9994 9308; do printf "%s: " $p; curl -s -o /dev/null -w "%{http_code}\n" localhost:$p/metrics; done
+# 9990-9992 brokers, 9993 Schema Registry, 9994 Connect, 9308 Kafka Exporter: all 200
+docker exec kafka1 bash -c 'echo "KAFKA_OPTS=[${KAFKA_OPTS}]"'      # must be empty: agent is only in the broker process
+```
+
+**Step 4: check Prometheus targets.**
+
+```bash
+curl -s localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job) \(.health)"'
+```
+
+Expect `kafka-broker` ×3, `kafka-connect`, `schema-registry`, `kafka-exporter` and `prometheus`, all `up`.
+
+**Step 5 (optional): Oracle exporter.**
+
+```bash
+sqlplus -L "sys@//<scan>:1521/<cdb-service> as sysdba" @oracle-database/19-create-monitoring-user.sql   # prompts for passwords
+./docker/scripts/start-oracle-exporter.sh            # starts it with --no-deps and enables its scrape target
+curl -s localhost:9161/metrics | grep -E '^oracledb_(rac|xstream|streams_pool)' | cut -d' ' -f1 | sort -u
+```
+
+Expect `oracledb_rac_*`, `oracledb_xstream_capture_*`, `oracledb_xstream_outbound_*`, `oracledb_xstream_queue_*`, `oracledb_xstream_config_enabled` and `oracledb_streams_pool_used_bytes`.
+
+**Step 6 (optional): downstream metrics.** `./docker/scripts/start-downstream.sh` starts PostgreSQL and the consumer and enables the `cdc-consumer` target. The JDBC sink needs nothing extra.
+
+**Step 7: Grafana.** Open http://localhost:3000 through the tunnel, log in as `admin`, then go to **Dashboards → Oracle XStream CDC**. Run a load (`oracle-database/run-generate-heavy-cdc-load.sh 100000`) and watch the panels move.
+
+**Step 8: test the alert rules.**
+
+```bash
+docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" --entrypoint promtool \
+  prom/prometheus:v2.47.0 test rules /etc/prometheus/tests/cdc-alerts.test.yml     # SUCCESS
+```
+
+**Step 9 (optional): notifications.** Add an Alertmanager container and set `alerting.alertmanagers` in `prometheus.yml`. Route on the `severity` and `layer` labels to Slack, PagerDuty, email or OCI Notifications.
+
+---
+
+## 8. Verification checklist
+
+| Check | Command | Expected |
+|-------|---------|----------|
+| Exporters answer | `curl -s -o /dev/null -w "%{http_code}" localhost:<port>/metrics` | 200 for 9990–9994, 9308 (and 9161, 8000 if enabled) |
+| Targets up | Prometheus `/api/v1/targets` | all `up` |
+| Rules loaded | `curl -s localhost:9090/api/v1/rules \| jq '[.data.groups[].rules[]] \| length'` | 47 (21 recording + 26 alerts) |
+| Recording rules have data | `curl -s --get localhost:9090/api/v1/query --data-urlencode 'query=cdc:connector_tasks_running'` | non-empty result |
+| Oracle view | `query=cdc:xstream_owner_instance` and `cdc:rac_open_instances` | owner instance number; 2 |
+| JVM panels | `query=jvm_os_processcpuload` and `jvm_memory_bytes_used{area="heap"}` | one series per JVM (5) |
+| Grafana | `curl -s -u admin:<pw> localhost:3000/api/search?type=dash-db` | both dashboards in folder *Oracle XStream CDC* |
+| Alert tests | `promtool test rules …` | SUCCESS |
+
+---
+
+## 9. Ports
+
+| Component | Container port | Host port on the VM | Exposed outside the VM? |
+|-----------|----------------|---------------------|-------------------------|
+| kafka1 / kafka2 / kafka3 JMX | 9990 | 9990 / 9991 / 9992 | No (no OCI ingress) |
+| Schema Registry JMX | 9992 | 9993 | No |
+| Connect JMX | 9991 | 9994 | No |
+| Kafka Exporter | 9308 | 9308 | No |
+| Oracle exporter | 9161 | 127.0.0.1:9161 | No (localhost only) |
+| cdc-consumer metrics | 8000 | — (compose network only) | No |
+| Prometheus | 9090 | 9090 | No (SSH tunnel) |
+| Grafana | 3000 | 3000 | No (SSH tunnel) |
+
+Prometheus scrapes container ports over the compose network; host ports are only for checks from the VM.
+
+---
+
+## 10. Pitfalls found on the reference RAC
+
+| Symptom | Cause | Fix (in this repo) |
+|---------|-------|---------------------|
+| Brokers unhealthy, kafka1 exits at startup, Schema Registry times out | JMX agent in container-wide `KAFKA_OPTS`; CLI tools and healthchecks reuse it and clash on the port | Agent exported only in the server process `command` |
+| Grafana CPU/heap panels empty; CPU/heap alerts never fire | Queries used `jvm_os_ProcessCpuLoad` (exported lowercase) and a heap rule that never matched the composite attribute | `jvm_os_processcpuload`, built-in `jvm_memory_bytes_*{area="heap"}` |
+| Oracle target missing although the script said "enabled" | Scrape file created with a strict umask (unreadable for `nobody`); reload returned 500 | `chmod 644`; reload status checked |
+| Random `driver: bad connection` from the Oracle exporter | Default `maxIdleConns=0` opens ~20 sessions per scrape | `DATABASE_MAXIDLECONNS/MAXOPENCONNS=10` |
+| `ORA-00923` for two Oracle metrics | Inline `--` comment inside the TOML query | No comments inside `request` |
+| `SELECT_CATALOG_ROLE` silently not granted | Comment after `;` on the `GRANT` line in SQL*Plus | Comment moved above the statement |
+| Viewers get 403 on the dashboards | Grafana 10.2.0 provisioning bug | Grafana 10.4.19 + named folder |
+| Starting the downstream stack recreated kafka1 without its agent | Compose resolved dependencies without the monitoring overlay | `up --no-deps` in the start scripts |
+| `CDCConnectorStalled` false positives | Used "captured" (all redo scanned) instead of "enqueued" (for the connector) | `cdc:oracle_enqueue_rate:1m > 1` |
+| "Targets Up" tiles red while healthy | Inverted thresholds in the Kafka Overview dashboard | Red = DOWN (0), green = UP (1) |
+
+---
+
+## 11. Extending: add a metric, panel or alert
+
+1. **Find the MBean or column.** For JMX, list what the agent sees: `curl -s localhost:9994/metrics | grep <keyword>`. If it's missing, the domain isn't whitelisted or no rule matches. For Oracle, test the SQL as `c##cdc_monitor` first.
+2. **Add a rule** to the right `jmx/*.yml` (above the generic rules) or a `[[metric]]` to `xstream-metrics.toml`, then restart that container (`docker restart connect`) or the exporter.
+3. **Check the exported name**: remember `lowercaseOutputName: true`.
+4. **Optional recording rule** in `cdc-recording-rules.yml` (`level:metric:operation`), then reload Prometheus.
+5. **Panel:** edit in Grafana (UI updates are allowed), then export the JSON into `grafana/dashboards/` so it's kept in git.
+6. **Alert:** add it to `cdc-pipeline-alerts.yml` with `severity`, `layer` and `runbook`, add a test case to `tests/cdc-alerts.test.yml`, and run `promtool test rules`.
+
+---
+
+## 12. Not covered
+
+| Area | Status | Suggestion |
+|------|--------|------------|
+| VM host (CPU, memory, disk, network) | Not collected | Add `node_exporter` and a scrape job |
+| PostgreSQL target database | Not collected (only the consumer and sink side) | Add `postgres_exporter` |
+| Oracle connector lag (`MilliSecondsBehindSource`) | Connector 1.7.0 exposes no `debezium.oracle` MBeans | Use Oracle capture/send latency and end-to-end latency |
+| End-to-end latency in Avro mode | Measured by the Python consumer (JSON mode) | Compare `source.ts_ms` in the sink target, or run the consumer alongside |
+| Alert notifications | Alerts visible in Prometheus/Grafana only | Add Alertmanager (step 9) |
+| Logs | Per-container `docker logs` only | Ship logs to OCI Logging, Loki or similar |
+| Kafka Connect HA | Single worker | Run 2+ workers in production |
+
+The original monitoring README from the first version of this lab is kept in [`archive/monitoring/README-original.md`](../archive/monitoring/README-original.md).

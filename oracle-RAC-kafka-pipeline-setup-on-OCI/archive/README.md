@@ -19,6 +19,7 @@ Everything was moved, not deleted, with its git history intact (`git log --follo
 | `xstream-connector/oracle-xstream-rac-connector.properties.example` | Standalone Connect (properties), not used by the Docker lab | JSON templates in [`xstream-connector/`](../xstream-connector/) |
 | `oracle-database/07`, `13`, `14`, `15`, `run-generate-cdc-throughput.sh` | Extra data generators and an onboarding note made obsolete by running `12` before `06` | [`16` + `run-generate-heavy-cdc-load.sh`](../oracle-database/), [`11-add-table-to-cdc.sql`](../oracle-database/11-add-table-to-cdc.sql) |
 | `load-testing/` | Synthetic Kafka producer step tests (not part of the tested flow) | Heavy Oracle load + [reference results](../docs/REFERENCE-DEPLOYMENT.md#throughput) |
+| `monitoring/README-original.md` | First monitoring README (brokers/Connect/Schema Registry/Kafka Exporter only, pre-validation) | [monitoring/README.md](../monitoring/README.md) (observability setup from scratch) |
 | `monitoring/docs/GRAFANA-DASHBOARD-README.md`, `CDC-THROUGHPUT-METRICS.md` | Older Kafka Overview / throughput docs | [OPERATIONAL-MONITORING.md](../monitoring/docs/OPERATIONAL-MONITORING.md) |
 
 These files were **not** re-validated in the [reference deployment](../docs/REFERENCE-DEPLOYMENT.md) and may contain outdated paths or versions.

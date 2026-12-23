@@ -8,7 +8,7 @@ This guide turns the monitoring stack into an **operations view of the CDC pipel
 - Did RAC fail over, and did CDC follow?
 - What should I do when an alert fires?
 
-It builds on the base stack in [monitoring/README.md](../README.md) (Prometheus, Grafana, JMX exporters, Kafka Exporter).
+How the layer is built (JMX exporters, Kafka Exporter, Oracle exporter, Prometheus, Grafana provisioning) is described in [monitoring/README.md](../README.md).
 
 ![Operations dashboard during a RAC failover (full)](../../screenshots/grafana-cdc-operations-failover.png)
 
